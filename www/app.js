@@ -1,4 +1,11 @@
 const L=window.BranchLogic,$=s=>document.querySelector(s);
+// وضع فاتح/غامق محفوظ على الجهاز
+function applyTheme(t){document.documentElement.dataset.theme=t==='light'?'light':'dark';
+ localStorage.setItem('branchTheme',document.documentElement.dataset.theme)}
+applyTheme(localStorage.getItem('branchTheme')||'dark');
+window.toggleTheme=()=>{applyTheme(document.documentElement.dataset.theme==='light'?'dark':'light');render()};
+function themeButtonHtml(){const light=document.documentElement.dataset.theme==='light';
+ return `<button class="ghost" onclick="toggleTheme()" aria-label="تبديل الوضع الفاتح والغامق">${light?'🌙 غامق':'☀️ فاتح'}</button>`}
 let state=JSON.parse(localStorage.getItem('branchApp')||'null')||{
  role:null,name:'',accessStatus:null,profileId:null,accessUsers:null,
  products:window.SEED_PRODUCTS,employees:[],days:{},alerts:[],date:L.cairoToday(),cat:'الكل',tab:'dash'};
@@ -79,7 +86,7 @@ function loginView(){
  <button class="ghost" onclick="demoLogin('team')">دخول الفريق</button>
  <button class="ghost" onclick="demoLogin('pending')">تجربة: بانتظار الموافقة</button>
  <button class="ghost" onclick="demoLogin('blocked')">تجربة: محظور</button></div>`}
- <p>الإصدار ${APP_CONFIG.version} <button class="ghost" onclick="checkUpdate(true)">فحص التحديثات</button></p></div></main>`;
+ <p>الإصدار ${APP_CONFIG.version} <button class="ghost" onclick="checkUpdate(true)">فحص التحديثات</button> ${themeButtonHtml()}</p></div></main>`;
 }
 window.demoLogin=async r=>{localStorage.removeItem('sb_token');localStorage.removeItem('sb_refresh');demoUsers();
  if(r==='pending'||r==='blocked'){state.role='team';state.name='مستخدم جديد';
@@ -339,7 +346,7 @@ function render(){
    ...(mgr()?[['settings','الإعدادات']]:[])];
  const views={dash,stock:stockView,sales:salesView,att:attendanceView,access:accessView,alerts:alertsView,settings:settingsView};
  $('#app').innerHTML=`<header><h1>سيستم مظبوط</h1><small>${esc(state.name)} · ${mgr()?'مدير':'فريق'} · ${state.date}</small>${saveStatusHtml()}
- <div class="header-actions">${updateButtonHtml()}<button class="ghost" onclick="logout()">خروج</button></div></header>
+ <div class="header-actions">${themeButtonHtml()}${updateButtonHtml()}<button class="ghost" onclick="logout()">خروج</button></div></header>
  <main>${(views[state.tab]||dash)()}</main>
  <nav>${tabs.map(([k,l])=>`<button class="${state.tab===k?'on':''}" onclick="state.tab='${k}';save();render()">${l}</button>`).join('')}</nav>`;
 }
