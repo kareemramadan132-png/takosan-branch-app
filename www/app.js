@@ -42,7 +42,7 @@ function refreshAlerts(){
        a.push({type:'missing_day',audience:'manager',title:'يوم ناقص تسجيل: '+k,body:'الجرد أو المبيعات مش مكتملين لليوم ده'});}}
  state.alerts=a;return a;
 }
-let updateInfo=null,updateChecking=false;
+let updateInfo=null,updateChecking=false,updatePromptedVersion='';
 function updateButtonHtml(){
  const has=updateInfo&&L.compareVersion(APP_CONFIG.version,updateInfo.version)<0;
  return `<button class="update-btn${has?' has-update':''}" onclick="checkUpdate(true)" aria-label="فحص التحديثات" title="فحص التحديثات">
@@ -65,7 +65,12 @@ async function checkUpdate(manual){
   updateInfo=v;
   updateChecking=false;
   if(L.compareVersion(APP_CONFIG.version,v.version)<0){
-    if(manual&&confirm('فيه تحديث جديد '+v.version+'\n'+(v.notes||'')+'\nتنزله دلوقتي؟')&&v.apkUrl)location.href=v.apkUrl;
+    // تحديث تلقائي: فحص عند الفتح/الرجوع للتطبيق، وتنزيل بضغطة واحدة.
+    // التثبيت الصامت مش متاح على أندرويد من غير Play Store، فالضغطة دي
+    // بتنزّل الـAPK وأندرويد بيطلب تأكيد التثبيت مرة واحدة.
+    // منكررش التنبيه لنفس الإصدار في نفس الجلسة لو المستخدم أجل.
+    if((manual||updatePromptedVersion!==v.version)&&confirm('فيه تحديث جديد '+v.version+'\n'+(v.notes||'')+'\nتنزله وتثبته دلوقتي؟')&&v.apkUrl)location.href=v.apkUrl;
+    updatePromptedVersion=v.version;
   }else if(manual)alert('انت على آخر إصدار '+APP_CONFIG.version);
  }catch(e){updateChecking=false;if(manual)alert('مش قادر أوصل لخادم التحديث')}
  if(state.role)render();
@@ -186,7 +191,7 @@ async function syncFromCloud(){if(!isCloudUser()||!L.canAccess({status:state.acc
  }catch(e){/* أوفلاين: نكمل بالبيانات المحلية. انتهاء الجلسة بيعالجه onSessionExpired */}}
 window.changeDate=async v=>{manualDate=v!==L.cairoToday();state.date=v;save();render();await syncFromCloud()};
 // التطبيق فضل مفتوح وعدى نص الليل: نرجع لليوم الجديد لو مفيش مراجعة يدوية لتاريخ قديم.
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||manualDate)return;
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;checkUpdate(false);if(manualDate)return;
  const t=L.cairoToday();if(state.date!==t){state.date=t;save();render();syncFromCloud()}});
 window.cloudLogin=async()=>{const raw=$('#em').value,em=L.normalizeEmail(raw);$('#em').value=em;const pw=$('#pw').value;
  if(!L.isValidEmail(em))return alert('اكتب إيميل صحيح. اللي كتبته: '+(raw.trim()||'(فاضي)')+'\nمثال: name@gmail.com');
