@@ -57,7 +57,7 @@ let authMode='login',authMsg='';
 window.setAuthMode=m=>{authMode=m;authMsg='';render()};
 function loginView(){
  const signup=authMode==='signup';
- $('#app').innerHTML=`<main><div class="card"><h1>سيستم إدارة الفرع</h1>
+ $('#app').innerHTML=`<main><div class="card"><h1>سيستم مظبوط</h1>
  <p>تطبيق واحد، مستويين صلاحيات حسب تسجيل الدخول.</p>
  ${authMsg?`<p class="gold">${esc(authMsg)}</p>`:''}
  ${Cloud.on?`
@@ -253,7 +253,7 @@ function accessView(){if(!mgr())return`<div class="card">إدارة الدخول
  const users=Cloud.on?(state.cloudUsers||[]):demoUsers();
  const events=state.accessEvents||[];
  const btn=(u,st,label)=>u.id===state.profileId?'':`<button class="ghost" onclick="setAccess('${u.id}','${st}')">${label}</button>`;
- const invite='حمّل تطبيق سيستم إدارة الفرع من هنا: https://github.com/'+APP_CONFIG.githubRepo+
+ const invite='حمّل تطبيق سيستم مظبوط من هنا: https://github.com/'+APP_CONFIG.githubRepo+
    '/releases/latest/download/app-debug.apk وبعدين افتحه ودوس «إنشاء حساب جديد» وسجل باسمك وإيميلك، وقولي عشان أوافق عليك.';
  return`<div class="card"><h2>إدارة الدخول — الناس</h2>
  <p>وافق على اللي يكمل، واحظر اللي مش عايزه يدخل، واحذف اللي مشي خالص. المحظور واللي لسه مستني الموافقة مش هيشوفوا أي بيانات.</p>
@@ -327,7 +327,7 @@ function render(){
    ...(mgr()?[['att','الحضور'],['access','إدارة الدخول']]:[]),['alerts','التنبيهات'+(alerts.length?' ('+alerts.length+')':'')],
    ...(mgr()?[['settings','الإعدادات']]:[])];
  const views={dash,stock:stockView,sales:salesView,att:attendanceView,access:accessView,alerts:alertsView,settings:settingsView};
- $('#app').innerHTML=`<header><h1>سيستم إدارة الفرع</h1><small>${esc(state.name)} · ${mgr()?'مدير':'فريق'} · ${state.date}</small>${saveStatusHtml()}
+ $('#app').innerHTML=`<header><h1>سيستم مظبوط</h1><small>${esc(state.name)} · ${mgr()?'مدير':'فريق'} · ${state.date}</small>${saveStatusHtml()}
  <div class="header-actions">${updateButtonHtml()}<button class="ghost" onclick="logout()">خروج</button></div></header>
  <main>${(views[state.tab]||dash)()}</main>
  <nav>${tabs.map(([k,l])=>`<button class="${state.tab===k?'on':''}" onclick="state.tab='${k}';save();render()">${l}</button>`).join('')}</nav>`;
