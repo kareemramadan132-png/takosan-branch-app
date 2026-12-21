@@ -60,6 +60,15 @@
      stock[r.product_id]={opening:r.opening,incoming:r.incoming,waste:r.waste,consumed:r.consumed,counted:r.counted??''};}
    return stock;
  }
+ // الجرد اليومي (opening) بيترحل تلقائيًا من الجرد الفعلي (counted) لقفل
+ // اليوم اللي قبله، ومقفول للتعديل على الكل. prev ممكن خريطة محلية أو صفوف سحابة.
+ // لو جرد امبارح الفعلي مش متسجل لمنتج، منخترعش رقم ونسيب الحالي زي ما هو.
+ function carryOpening(stock,prev){
+   const entries=Array.isArray(prev)?prev.map(r=>[r.product_id,r]):Object.entries(prev||{});
+   for(const[id,r]of entries){if(!r||r.counted===''||r.counted==null)continue;
+     stock[id]={...(stock[id]||{}),opening:r.counted};}
+   return stock;
+ }
  function applyCloudAttendance(att,rows,pendingIds){
    const skip=pendingIds instanceof Set?pendingIds:new Set(pendingIds||[]);
    for(const a of rows||[]){if(skip.has(a.employee_id)||skip.has(String(a.employee_id)))continue;
@@ -167,6 +176,6 @@
  function allowedTabs(role){return role==='manager'?['dash','stock','sales','att','access','alerts','settings']:['stock']}
  function canAccess(profile){return !!profile&&profile.status==='approved'}
  function accessLabel(status){return {pending:'بانتظار موافقة المدير',approved:'مسموح',blocked:'محظور'}[status]||'بانتظار موافقة المدير'}
- const api={CATEGORIES,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,allowedTabs,canAccess,accessLabel,normalizeEmail,isValidEmail,cairoDateKey,cairoToday,addDaysKey,applyCloudStock,applyCloudAttendance,createSaveQueue,createOutbox,dailyReport};
+ const api={CATEGORIES,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,allowedTabs,canAccess,accessLabel,normalizeEmail,isValidEmail,cairoDateKey,cairoToday,addDaysKey,applyCloudStock,carryOpening,applyCloudAttendance,createSaveQueue,createOutbox,dailyReport};
  if(typeof module!=='undefined')module.exports=api; g.BranchLogic=api;
 })(typeof window!=='undefined'?window:globalThis);

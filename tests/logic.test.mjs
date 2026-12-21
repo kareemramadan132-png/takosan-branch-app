@@ -136,3 +136,14 @@ test('team sees only stock/order tab; manager unchanged',()=>{
  assert.deepEqual(L.allowedTabs('team'),['stock']);
  assert.deepEqual(L.allowedTabs('manager'),['dash','stock','sales','att','access','alerts','settings']);
 });
+
+test('opening carries from previous day counted and overrides manual value',()=>{
+ const stock={1:{opening:999,incoming:2},2:{opening:7}};
+ L.carryOpening(stock,{1:{counted:12},2:{counted:''},3:{counted:4}});
+ assert.equal(stock[1].opening,12);assert.equal(stock[1].incoming,2);
+ assert.equal(stock[2].opening,7); // امبارح مش متجرد: منخترعش رقم
+ assert.equal(stock[3].opening,4);
+ const cloud={1:{opening:1}};
+ L.carryOpening(cloud,[{product_id:1,counted:0},{product_id:2,counted:null}]);
+ assert.equal(cloud[1].opening,0);assert.equal(cloud[2],undefined);
+});

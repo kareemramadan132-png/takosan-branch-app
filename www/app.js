@@ -16,7 +16,11 @@ function demoUsers(){if(!state.accessUsers)state.accessUsers=[
  {id:'demo-new',full_name:'مستخدم جديد',email:'new@demo',role:'team',status:'pending',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'}];
  return state.accessUsers}
 function save(){localStorage.setItem('branchApp',JSON.stringify(state))}
-function dayFor(date){if(!state.days[date])state.days[date]={stock:{},sales:{},attendance:{}};return state.days[date]}
+function dayFor(date){if(!state.days[date])state.days[date]={stock:{},sales:{},attendance:{}};
+ // الجرد اليومي مقفول وبيترحل من الجرد الفعلي لليوم اللي قبله على طول.
+ const prev=state.days[L.addDaysKey(date,-1)];
+ if(prev)L.carryOpening(state.days[date].stock,prev.stock);
+ return state.days[date]}
 function day(){return dayFor(state.date)}
 // عند إعادة فتح التطبيق نرجع لليوم الحالي (القاهرة) دايمًا؛ اختيار تاريخ قديم
 // يدويًا للمراجعة بيشتغل جوه نفس الجلسة بس ومبيتلزقش لتاني يوم.
@@ -147,10 +151,25 @@ async function syncFromCloud(){if(!isCloudUser()||!L.canAccess({status:state.acc
     return{id:x.id,name:x.name,category:x.category,unit:x.unit,parLevel:x.par_level||0,
       active:saveQueue.hasPending('product:'+x.id)&&local?local.active:x.active!==false}});
   const d=dayFor(date);
-  const pendingIds=prefix=>new Set(saveQueue.pendingKeys()
-    .filter(k=>k.startsWith(prefix+date+':')).map(k=>k.slice((prefix+date+':').length)));
+  const pendingIds=(prefix,forDate)=>new Set(saveQueue.pendingKeys()
+    .filter(k=>k.startsWith(prefix+(forDate||date)+':')).map(k=>k.slice((prefix+(forDate||date)+':').length)));
   const stock=await Cloud.loadStock(date);
   L.applyCloudStock(d.stock,stock,pendingIds('stock:'));
+  // ترحيل الجرد اليومي: جرد امبارح الفعلي هو جرد النهاردة، مقفول على الكل.
+  const prevDate=L.addDaysKey(date,-1),prevDay=dayFor(prevDate);
+  const prevStock=await Cloud.loadStock(prevDate);
+  L.applyCloudStock(prevDay.stock,prevStock,pendingIds('stock:',prevDate));
+  const before={};for(const r of stock||[])before[r.product_id]=r.opening;
+  L.carryOpening(d.stock,prevDay.stock);
+  // لو صف النهاردة موجود أصلًا في السحابة برقم قديم، صلحه. منعملش صفوف جديدة
+  // لكل المنتجات؛ أول إدخال لأي منتج هيحفظ الجرد المرحل معاه.
+  for(const r of prevStock||[]){if(r.counted==null)continue;
+    const row=d.stock[r.product_id];
+    if(row&&(String(r.product_id)in before)&&+before[r.product_id]!==+row.opening){
+      const copy={...row};
+      cloudPush('stock:'+date+':'+r.product_id,
+        ()=>Cloud.saveStock(date,r.product_id,copy,state.profileId),
+        {kind:'stock',date,id:r.product_id,row:copy});}}
   const sales=await Cloud.loadSales(date);
   if(sales&&!saveQueue.hasPending('sales:'+date))d.sales={net:sales.net??'',takeaway:sales.takeaway??'',dinein:sales.dine_in??'',delivery:sales.delivery??'',
     transactions:sales.transactions??'',sushiPop:sales.sushi_pop??'',sushiBurger:sales.sushi_burger??'',appOrders:sales.app_orders??''};
@@ -234,17 +253,19 @@ window.shareDailyReport=async()=>{const t=dailyReportText();
  location.href='https://wa.me/?text='+encodeURIComponent(t)};
 function stockView(){
  const d=day();const list=state.products.filter(p=>p.active&&(state.cat==='الكل'||p.category===state.cat));
- return `${updateBannerHtml()}<div class="card"><h2>${mgr()?'جرد اليوم':'الجرد والطلبية'} ${state.date}</h2>${mgr()?'<p>الفريق يدخل الأرقام بس. المفروض والفرق والحالة بيتحسبوا لوحدهم.</p>':`<label>التاريخ</label><input type="date" value="${state.date}" onchange="changeDate(this.value)"><p>دخل الطلبية والجرد الفعلي بس.</p>`}
+ return `${updateBannerHtml()}<div class="card"><h2>${mgr()?'جرد اليوم':'الجرد والطلبية'} ${state.date}</h2>${mgr()?'<p>الجرد اليومي بيترحل من جرد امبارح الفعلي ومقفول للتعديل على الكل. المفروض والفرق والحالة بيتحسبوا لوحدهم.</p>':`<label>التاريخ</label><input type="date" value="${state.date}" onchange="changeDate(this.value)"><p>دخل الطلبية والجرد الفعلي بس. الجرد اليومي بيترحل من جرد امبارح الفعلي ومقفول.</p>`}
  <div class="chips">${['الكل',...L.CATEGORIES].map(c=>`<button class="${state.cat===c?'':'ghost'}" onclick="state.cat='${c}';save();render()">${c}</button>`).join('')}</div>
  <div style="overflow-x:auto"><table><tr><th>المنتج</th><th>الجرد اليومي</th><th>طلبية</th><th>ويست</th><th>المباع</th>${mgr()?'<th>المفروض</th>':''}<th>جرد فعلي</th>${mgr()?'<th>الفرق</th><th>الحالة</th>':''}</tr>
  ${list.map(p=>{const r=d.stock[p.id]||{};const df=L.diff(r),st=L.status(r);
   const inp=f=>`<input type="number" inputmode="decimal" value="${r[f]??''}" onchange="setStock(${p.id},'${f}',this.value)">`;
-  return`<tr><td>${esc(p.name)}<br><small>${p.category} · ${p.unit}</small></td><td>${inp('opening')}</td><td>${inp('incoming')}</td>
+  const locked=`<input type="number" value="${r.opening??''}" readonly disabled title="بيترحل من جرد امبارح الفعلي ومقفول للتعديل" aria-label="الجرد اليومي مقفول">`;
+  return`<tr><td>${esc(p.name)}<br><small>${p.category} · ${p.unit}</small></td><td>${locked}</td><td>${inp('incoming')}</td>
   <td>${inp('waste')}</td><td>${inp('consumed')}</td>${mgr()?`<td>${L.expected(r)}</td>`:''}<td>${inp('counted')}</td>
   ${mgr()?`<td>${df??''}</td><td class="${st==='عجز'?'red':st==='زيادة'?'blue':'green'}">${st}</td>`:''}</tr>`}).join('')}
  </table></div></div>`;
 }
-window.setStock=(id,f,v)=>{const d=day(),date=state.date;d.stock[id]=d.stock[id]||{};d.stock[id][f]=v;save();const row={...d.stock[id]};cloudPush('stock:'+date+':'+id,()=>Cloud.saveStock(date,id,row,state.profileId),{kind:'stock',date,id,row});
+window.setStock=(id,f,v)=>{if(f==='opening')return; // الجرد اليومي مقفول على الكل
+ const d=day(),date=state.date;d.stock[id]=d.stock[id]||{};d.stock[id][f]=v;save();const row={...d.stock[id]};cloudPush('stock:'+date+':'+id,()=>Cloud.saveStock(date,id,row,state.profileId),{kind:'stock',date,id,row});
  const p=state.products.find(x=>x.id===id);const df=L.diff(d.stock[id]);
  if(mgr()&&df!==null&&df<0)Notify.now('عجز: '+p.name,'العجز '+Math.abs(df)+' '+p.unit);
  render()};
