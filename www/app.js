@@ -52,7 +52,10 @@ window.downloadUpdate=()=>{if(updateInfo&&updateInfo.apkUrl)location.href=update
 async function checkUpdate(manual){
  const url=APP_CONFIG.updateUrl;if(!url){if(manual)alert('لينك التحديث لسه متظبطش (GitHub)');return}
  if(updateChecking)return;updateChecking=true;if(state.role)render();
- try{const v=await(await fetch(url+'?t='+Date.now())).json();updateInfo=v;
+ try{let v;const bust=Date.now()+'-'+Math.random().toString(36).slice(2);
+  try{const r=await fetch('https://api.github.com/repos/'+APP_CONFIG.githubRepo+'/contents/www/version.json?ref=main&t='+bust,{cache:'no-store',headers:{Accept:'application/vnd.github.raw+json','Cache-Control':'no-cache'}});if(!r.ok)throw 0;v=await r.json()}
+  catch(e){const r=await fetch(url+'?t='+bust,{cache:'no-store',headers:{'Cache-Control':'no-cache'}});if(!r.ok)throw e;v=await r.json()}
+  updateInfo=v;
   updateChecking=false;
   if(L.compareVersion(APP_CONFIG.version,v.version)<0){
     if(manual&&confirm('فيه تحديث جديد '+v.version+'\n'+(v.notes||'')+'\nتنزله دلوقتي؟')&&v.apkUrl)location.href=v.apkUrl;
