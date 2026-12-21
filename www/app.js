@@ -236,7 +236,7 @@ function stockView(){
  const d=day();const list=state.products.filter(p=>p.active&&(state.cat==='الكل'||p.category===state.cat));
  return `${updateBannerHtml()}<div class="card"><h2>${mgr()?'جرد اليوم':'الجرد والطلبية'} ${state.date}</h2>${mgr()?'<p>الفريق يدخل الأرقام بس. المفروض والفرق والحالة بيتحسبوا لوحدهم.</p>':`<label>التاريخ</label><input type="date" value="${state.date}" onchange="changeDate(this.value)"><p>دخل الطلبية والجرد الفعلي بس.</p>`}
  <div class="chips">${['الكل',...L.CATEGORIES].map(c=>`<button class="${state.cat===c?'':'ghost'}" onclick="state.cat='${c}';save();render()">${c}</button>`).join('')}</div>
- <div style="overflow-x:auto"><table><tr><th>المنتج</th><th>أول اليوم</th><th>طلبية</th><th>ويست</th><th>مستهلك</th>${mgr()?'<th>المفروض</th>':''}<th>جرد فعلي</th>${mgr()?'<th>الفرق</th><th>الحالة</th>':''}</tr>
+ <div style="overflow-x:auto"><table><tr><th>المنتج</th><th>الجرد اليومي</th><th>طلبية</th><th>ويست</th><th>المباع</th>${mgr()?'<th>المفروض</th>':''}<th>جرد فعلي</th>${mgr()?'<th>الفرق</th><th>الحالة</th>':''}</tr>
  ${list.map(p=>{const r=d.stock[p.id]||{};const df=L.diff(r),st=L.status(r);
   const inp=f=>`<input type="number" inputmode="decimal" value="${r[f]??''}" onchange="setStock(${p.id},'${f}',this.value)">`;
   return`<tr><td>${esc(p.name)}<br><small>${p.category} · ${p.unit}</small></td><td>${inp('opening')}</td><td>${inp('incoming')}</td>
