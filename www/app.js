@@ -234,23 +234,48 @@ function alertsView(){const a=refreshAlerts();
 function fmtSeen(t){if(!t)return'لسه مفتحش';try{return new Date(t).toLocaleString('ar-EG')}catch(e){return t}}
 function accessView(){if(!mgr())return`<div class="card">إدارة الدخول للمدير بس.</div>`;
  const users=Cloud.on?(state.cloudUsers||[]):demoUsers();
+ const events=state.accessEvents||[];
  const btn=(u,st,label)=>u.id===state.profileId?'':`<button class="ghost" onclick="setAccess('${u.id}','${st}')">${label}</button>`;
- return`<div class="card"><h2>إدارة الدخول — مين فتح التطبيق</h2>
- <p>وافق على اللي يكمل، واحظر اللي مش عايزه يدخل. المحظور واللي لسه مستني الموافقة مش هيشوفوا أي بيانات.</p>
+ const invite='حمّل تطبيق سيستم إدارة الفرع من هنا: https://github.com/'+APP_CONFIG.githubRepo+
+   '/releases/latest/download/app-debug.apk وبعدين افتحه ودوس «إنشاء حساب جديد» وسجل باسمك وإيميلك، وقولي عشان أوافق عليك.';
+ return`<div class="card"><h2>إدارة الدخول — الناس</h2>
+ <p>وافق على اللي يكمل، واحظر اللي مش عايزه يدخل، واحذف اللي مشي خالص. المحظور واللي لسه مستني الموافقة مش هيشوفوا أي بيانات.</p>
  ${Cloud.on?'<p><button onclick="loadCloudUsers()">تحديث القائمة</button></p>':'<p class="gold">وضع تجريبي: دي محاكاة محلية.</p>'}
+ <div class="card"><h3>إضافة شخص جديد</h3>
+ <p>ابعت له رسالة الدعوة دي، يسجل من التطبيق، وهيظهر هنا «بانتظار الموافقة» توافق عليه بزرار واحد:</p>
+ <p><button onclick="copyInvite()">نسخ رسالة الدعوة</button></p>
+ <small id="inviteText">${esc(invite)}</small></div>
  ${users.map(u=>`<div class="card"><b>${esc(u.full_name||u.email||'مستخدم')}</b>
   <span class="badge" style="background:${u.status==='approved'?'#2e7d32':u.status==='blocked'?'#c0392b':'#8a6d1a'}">${L.accessLabel(u.status)}</span>
   <br><small>${esc(u.email||'')} · ${u.role==='manager'?'مدير':'فريق'}<br>
   آخر فتح: ${fmtSeen(u.last_seen_at)}<br>الجهاز: ${esc(u.device_name||u.platform||'—')}${u.app_version?' · إصدار '+esc(u.app_version):''}</small>
   <p>${u.status!=='approved'?btn(u,'approved','موافقة / فك الحظر'):''}
-  ${u.status!=='blocked'?btn(u,'blocked','حظر'):''}</p></div>`).join('')||'<p>مفيش مستخدمين لسه. دوس تحديث القائمة.</p>'}
+  ${u.status!=='blocked'?btn(u,'blocked','حظر'):''}
+  ${u.id===state.profileId?'':`<button class="ghost" onclick="removeUser('${u.id}','${esc(u.full_name||u.email||'')}')">حذف الشخص</button>`}</p></div>`).join('')||'<p>مفيش مستخدمين لسه. دوس تحديث القائمة.</p>'}
+ </div>
+ <div class="card"><h2>مين فتح التطبيق</h2>
+ ${Cloud.on?'<p><button onclick="loadAccessEvents()">تحديث السجل</button></p>':''}
+ ${events.map(e=>`<p><b>${esc(e.email||'مستخدم')}</b> · ${fmtSeen(e.opened_at)}<br>
+ <small>الحالة وقت الفتح: ${esc(e.status_at_open||'—')} · الجهاز: ${esc(e.device_name||e.platform||'—')}${e.app_version?' · إصدار '+esc(e.app_version):''}</small></p>`).join('')
+  ||'<p>لسه مفيش سجل فتح. دوس «تحديث السجل».</p>'}
  </div>`}
-window.loadCloudUsers=async()=>{try{state.cloudUsers=await Cloud.listProfiles();save();render()}
+window.copyInvite=async()=>{const t=document.getElementById('inviteText')?.textContent||'';
+ try{await navigator.clipboard.writeText(t);alert('اتنسخت رسالة الدعوة، ابعتها واتساب للشخص الجديد')}
+ catch(e){alert(t)}};
+window.loadCloudUsers=async()=>{try{state.cloudUsers=await Cloud.listProfiles();
+  state.accessEvents=await Cloud.listAccessEvents(50).catch(()=>state.accessEvents||[]);save();render()}
+ catch(e){if(e.code!=='session_expired')alert(e.message)}};
+window.loadAccessEvents=async()=>{try{state.accessEvents=await Cloud.listAccessEvents(50);save();render()}
  catch(e){if(e.code!=='session_expired')alert(e.message)}};
 window.setAccess=async(id,status)=>{try{
   if(Cloud.on){await Cloud.setAccess(id,status);state.cloudUsers=await Cloud.listProfiles()}
   else{const u=demoUsers().find(x=>x.id===id);if(u)u.status=status}
   save();render()}catch(e){if(e.code!=='session_expired')alert(e.message)}};
+window.removeUser=async(id,name)=>{if(!confirm('تحذف '+(name||'الشخص ده')+' خالص؟ هيقف دخوله فورًا، ولو فتح تاني هيظهر طلب جديد مستني موافقتك.'))return;
+ try{
+  if(Cloud.on){await Cloud.removeUser(id);state.cloudUsers=await Cloud.listProfiles()}
+  else{state.accessUsers=demoUsers().filter(x=>x.id!==id)}
+  save();render();alert('اتحذف الشخص ووقف دخوله')}catch(e){if(e.code!=='session_expired')alert(e.message)}};
 function settingsView(){if(!mgr())return`<div class="card">الإعدادات للمدير بس.</div>`;
  return`<div class="card"><h2>الموظفين</h2>
  ${state.employees.map((e,i)=>`<p>${esc(e.name)} <button class="ghost" onclick="delEmployee(${i})">حذف</button></p>`).join('')}
@@ -293,5 +318,5 @@ function render(){
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 render();
 if(Cloud.on&&Cloud.token()&&state.role){Cloud.profile().then(async p=>{await applyProfile(p);
-  if(mgr()&&L.canAccess(p))state.cloudUsers=await Cloud.listProfiles().catch(()=>state.cloudUsers);
+  if(mgr()&&L.canAccess(p))state.cloudUsers=await Cloud.listProfiles().catch(()=>state.cloudUsers);state.accessEvents=await Cloud.listAccessEvents(50).catch(()=>state.accessEvents||[]);
   save();render();restoreOutbox();await syncFromCloud()}).catch(()=>{})}

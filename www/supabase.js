@@ -123,6 +123,18 @@ window.Cloud={
       body:JSON.stringify({status})}));
    return r.json();
  },
+ // إزالة شخص: حظر الأول (يقف دخوله فورًا) وبعدين حذف البروفايل.
+ // لو فتح تاني هيظهر طلب جديد pending من غير أي بيانات لحد ما المدير يوافق.
+ async removeUser(id){
+   await this.setAccess(id,'blocked');
+   await this.checked(await this.request('/rest/v1/profiles?id=eq.'+encodeURIComponent(id),{method:'DELETE'}));
+   return true;
+ },
+ // سجل مين فتح التطبيق وإمتى ومن أي جهاز (مدير بس — RLS)
+ async listAccessEvents(limit){
+   return this.get('access_events?select=email,status_at_open,device_name,platform,app_version,opened_at'+
+     '&order=opened_at.desc&limit='+(limit||50));
+ },
  async get(path){
    const r=await this.checked(await this.request('/rest/v1/'+path,{}));
    return r.json();
