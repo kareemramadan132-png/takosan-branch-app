@@ -1,7 +1,9 @@
 -- إدارة الدخول: المدير يشوف مين فتح التطبيق ويوافق / يحظر
 -- شغّل الملف ده مرة واحدة في Supabase SQL Editor (آمن لإعادة التشغيل).
--- بعدها: أول مدير يتعيّن يدويًا من Table Editor:
---   profiles: role='manager', status='approved' لحساب كريم.
+-- بعدها: أول مدير (كريم) ينشئ حسابه من التطبيق بـ kareemramadan132@gmail.com
+-- (إنشاء حساب جديد)، وبعدين يتعيّن يدويًا مرة واحدة من Table Editor أو SQL:
+--   update public.profiles set role='manager', status='approved'
+--   where email='kareemramadan132@gmail.com';
 -- أي مستخدم جديد بعد كده بيبدأ pending ومش هيشوف أي بيانات لحد موافقة المدير.
 
 create extension if not exists pgcrypto;
@@ -95,7 +97,9 @@ grant execute on function public.record_app_open(jsonb) to authenticated;
 create or replace function public.guard_profile_access() returns trigger
 language plpgsql security definer set search_path=public as $$
 begin
-  if not public.is_manager() then
+  -- auth.uid() فاضي = تعديل إداري مباشر (SQL Editor/Table Editor/service role):
+  -- ده طريق تعيين أول مدير. أي مستخدم مسجل دخول غير مدير ممنوع يغيّر دوره/حالته.
+  if auth.uid() is not null and not public.is_manager() then
     if new.role is distinct from old.role or new.status is distinct from old.status then
       raise exception 'only an approved manager can change role/status';
     end if;

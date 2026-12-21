@@ -17,10 +17,33 @@ window.Cloud={
    const r=await fetch(APP_CONFIG.supabaseUrl+'/auth/v1/token?grant_type=password',{method:'POST',
      headers:{apikey:APP_CONFIG.supabaseAnonKey,'Content-Type':'application/json'},
      body:JSON.stringify({email,password})});
-   if(!r.ok)throw new Error('بيانات الدخول غلط');
+   if(!r.ok)throw new Error('بيانات الدخول غلط، أو الحساب لسه محتاج تأكيد الإيميل');
    const d=await r.json();localStorage.setItem('sb_token',d.access_token);
    if(d.refresh_token)localStorage.setItem('sb_refresh',d.refresh_token);
    return d.user;
+ },
+ // إنشاء حساب جديد: بيبدأ pending لحد موافقة المدير.
+ // لو تأكيد الإيميل مفعّل في Supabase، مفيش session لحد ما يؤكد من إيميله.
+ async signup(name,email,password){
+   const r=await fetch(APP_CONFIG.supabaseUrl+'/auth/v1/signup',{method:'POST',
+     headers:{apikey:APP_CONFIG.supabaseAnonKey,'Content-Type':'application/json'},
+     body:JSON.stringify({email,password,data:{full_name:name}})});
+   const d=await r.json().catch(()=>({}));
+   if(!r.ok){
+     const m=(d.msg||d.message||d.error_description||'').toLowerCase();
+     if(m.includes('already')||m.includes('registered'))throw new Error('الإيميل ده مسجل قبل كده، سجل دخول بيه');
+     if(m.includes('password'))throw new Error('كلمة السر ضعيفة، خليها 6 حروف أو أرقام على الأقل');
+     if(m.includes('email'))throw new Error('اكتب إيميل صحيح');
+     throw new Error(d.msg||d.message||'مش قادر أنشئ الحساب دلوقتي، جرب تاني');
+   }
+   // إيميل مسجل قبل كده: Supabase بيرجع user من غير identities (حماية من كشف الحسابات)
+   const user=d.user||d;
+   if(user&&Array.isArray(user.identities)&&user.identities.length===0)
+     throw new Error('الإيميل ده مسجل قبل كده، سجل دخول بيه');
+   if(d.access_token){localStorage.setItem('sb_token',d.access_token);
+     if(d.refresh_token)localStorage.setItem('sb_refresh',d.refresh_token);
+     return {user,session:true};}
+   return {user,session:false}; // محتاج تأكيد إيميل الأول
  },
  async rpc(fn,args){
    const r=await fetch(APP_CONFIG.supabaseUrl+'/rest/v1/rpc/'+fn,{method:'POST',

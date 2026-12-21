@@ -31,19 +31,35 @@ async function checkUpdate(manual){
   }else if(manual)alert('انت على آخر إصدار '+APP_CONFIG.version);
  }catch(e){if(manual)alert('مش قادر أوصل لخادم التحديث')}
 }
+let authMode='login',authMsg='';
+window.setAuthMode=m=>{authMode=m;authMsg='';render()};
 function loginView(){
+ const signup=authMode==='signup';
  $('#app').innerHTML=`<main><div class="card"><h1>سيستم إدارة الفرع</h1>
  <p>تطبيق واحد، مستويين صلاحيات حسب تسجيل الدخول.</p>
- ${Cloud.on?`<label>الإيميل</label><input id="em" type="email"><label>كلمة السر</label><input id="pw" type="password">
- <p><button onclick="cloudLogin()">تسجيل الدخول</button></p>`:
- `<p class="gold">وضع تجريبي محلي (Supabase لسه متصلش). اختر الدخول:</p>
+ ${authMsg?`<p class="gold">${esc(authMsg)}</p>`:''}
+ ${Cloud.on?`
+ <div class="grid"><button class="${signup?'ghost':''}" onclick="setAuthMode('login')">تسجيل الدخول</button>
+ <button class="${signup?'':'ghost'}" onclick="setAuthMode('signup')">إنشاء حساب جديد</button></div>
+ ${signup?`<label>الاسم</label><input id="nm" autocomplete="name" placeholder="اسمك">`:''}
+ <label>الإيميل</label><input id="em" type="email" autocomplete="email" placeholder="name@email.com">
+ <label>كلمة السر</label><input id="pw" type="password" autocomplete="${signup?'new-password':'current-password'}">
+ ${signup?`<p><small>الحساب الجديد بيبدأ بانتظار موافقة المدير، ومش هيشوف أي بيانات قبل الموافقة.</small></p>
+ <p><button onclick="cloudSignup()">إنشاء حساب جديد</button></p>`
+ :`<p><button onclick="cloudLogin()">تسجيل الدخول</button></p>
+ <p><small>لسه معندكش حساب؟ دوس «إنشاء حساب جديد» فوق.</small></p>`}
+ <hr style="border-color:#3a3120">
+ <p class="gold">معاينة تجريبية من غير حساب (بيانات محلية بس):</p>
+ <div class="grid"><button class="ghost" onclick="demoLogin('manager')">تجربة المدير</button>
+ <button class="ghost" onclick="demoLogin('team')">تجربة الفريق</button></div>`
+ :`<p class="gold">وضع تجريبي محلي (Supabase لسه متصلش). اختر الدخول:</p>
  <div class="grid"><button onclick="demoLogin('manager')">دخول المدير</button>
  <button class="ghost" onclick="demoLogin('team')">دخول الفريق</button>
  <button class="ghost" onclick="demoLogin('pending')">تجربة: بانتظار الموافقة</button>
  <button class="ghost" onclick="demoLogin('blocked')">تجربة: محظور</button></div>`}
  <p>الإصدار ${APP_CONFIG.version} <button class="ghost" onclick="checkUpdate(true)">فحص التحديثات</button></p></div></main>`;
 }
-window.demoLogin=async r=>{demoUsers();
+window.demoLogin=async r=>{localStorage.removeItem('sb_token');localStorage.removeItem('sb_refresh');demoUsers();
  if(r==='pending'||r==='blocked'){state.role='team';state.name='مستخدم جديد';
    state.profileId='demo-new';state.accessStatus=r;
    const u=state.accessUsers.find(x=>x.id==='demo-new');u.status=r;u.last_seen_at=new Date().toISOString();}
@@ -56,8 +72,21 @@ window.demoLogin=async r=>{demoUsers();
 async function applyProfile(p){state.role=p.role||'team';state.name=p.full_name||p.email||'';
  state.profileId=p.id||null;state.accessStatus=p.status||'pending';save();
  if(L.canAccess(p)){await Notify.permission();await Notify.scheduleDaily(state.role)}}
-window.cloudLogin=async()=>{try{await Cloud.login($('#em').value,$('#pw').value);
- await applyProfile(await Cloud.profile());render();checkUpdate(false);
+window.cloudLogin=async()=>{const em=$('#em').value.trim(),pw=$('#pw').value;
+ if(!em||!pw)return alert('اكتب الإيميل وكلمة السر');
+ try{await Cloud.login(em,pw);
+ await applyProfile(await Cloud.profile());authMsg='';render();checkUpdate(false);
+ }catch(e){alert(e.message)}};
+window.cloudSignup=async()=>{const nm=$('#nm').value.trim(),em=$('#em').value.trim(),pw=$('#pw').value;
+ if(!nm)return alert('اكتب اسمك');
+ if(!em||!em.includes('@'))return alert('اكتب إيميل صحيح');
+ if(!pw||pw.length<6)return alert('كلمة السر 6 حروف أو أرقام على الأقل');
+ try{const r=await Cloud.signup(nm,em,pw);
+  if(r.session){ // دخل على طول: البروفايل pending -> شاشة انتظار موافقة المدير
+    await applyProfile(await Cloud.profile());authMsg='';render();checkUpdate(false);}
+  else{authMode='login';
+    authMsg='الحساب اتعمل ✅ أكد إيميلك من الرسالة اللي وصلتك، وبعدين سجل دخول. هتفضل بانتظار موافقة المدير لحد ما يوافق.';
+    render();}
  }catch(e){alert(e.message)}};
 // إعادة فحص الحالة (بعد موافقة/حظر المدير) + تسجيل آخر فتح وجهاز
 window.recheckAccess=async()=>{try{
@@ -69,7 +98,7 @@ window.logout=()=>{state.role=null;state.accessStatus=null;state.profileId=null;
 function accessBlockedView(){const blocked=state.accessStatus==='blocked';
  return `<main><div class="card"><h1>${blocked?'الدخول محظور':'بانتظار موافقة المدير'}</h1>
  <p>${blocked?'المدير وقف دخولك على التطبيق. كلمه لو ده غلط.'
-   :'حسابك اتسجل والمدير شايف إنك فتحت التطبيق. أول ما يوافق هتقدر تدخل على طول.'}</p>
+   :'حسابك اتسجل'+(state.name?' يا '+esc(state.name):'')+' والمدير شايف إنك فتحت التطبيق. أول ما يوافق هتقدر تدخل على طول. دوس «فحص الحالة تاني» بعد الموافقة.'}</p>
  <p><button onclick="recheckAccess()">فحص الحالة تاني</button>
  <button class="ghost" onclick="logout()">خروج</button></p>
  <p>الإصدار ${APP_CONFIG.version}</p></div></main>`}
