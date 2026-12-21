@@ -13,3 +13,7 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;borde
 td input{width:74px;padding:6px}.badge{background:#c0392b;color:#fff;border-radius:99px;padding:1px 8px;font-size:12px}
 .chips{display:flex;gap:6px;flex-wrap:wrap}.chips button{padding:7px 12px}.alert{border-right:4px solid #c0392b}
 label{font-size:13px;color:#cbbf9f;display:block;margin:8px 0 4px}
+header .header-actions{float:left;display:flex;gap:8px;align-items:center}
+.update-btn{display:inline-flex;align-items:center;gap:7px;background:#c9a227;color:#12100c;padding:9px 13px}
+.update-btn.has-update{background:#e8c766;box-shadow:0 0 0 2px #c0392b}
+.update-banner{border:2px solid #c9a227;background:#2a2110}

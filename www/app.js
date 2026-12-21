@@ -28,13 +28,30 @@ function refreshAlerts(){
        a.push({type:'missing_day',audience:'manager',title:'يوم ناقص تسجيل: '+k,body:'الجرد أو المبيعات مش مكتملين لليوم ده'});}}
  state.alerts=a;return a;
 }
+let updateInfo=null,updateChecking=false;
+function updateButtonHtml(){
+ const has=updateInfo&&L.compareVersion(APP_CONFIG.version,updateInfo.version)<0;
+ return `<button class="update-btn${has?' has-update':''}" onclick="checkUpdate(true)" aria-label="فحص التحديثات" title="فحص التحديثات">
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg>
+  <span>${updateChecking?'بيفحص…':has?'تحديث جديد':'التحديثات'}</span>${has?`<span class="badge">${esc(updateInfo.version)}</span>`:''}</button>`;
+}
+function updateBannerHtml(){
+ const has=updateInfo&&L.compareVersion(APP_CONFIG.version,updateInfo.version)<0;
+ if(!has)return '';
+ return `<div class="card update-banner"><b>فيه تحديث جديد ${esc(updateInfo.version)}</b>
+  <p>${esc(updateInfo.notes||'')}</p><button onclick="downloadUpdate()">تنزيل وتثبيت التحديث</button></div>`;
+}
+window.downloadUpdate=()=>{if(updateInfo&&updateInfo.apkUrl)location.href=updateInfo.apkUrl;else checkUpdate(true)};
 async function checkUpdate(manual){
  const url=APP_CONFIG.updateUrl;if(!url){if(manual)alert('لينك التحديث لسه متظبطش (GitHub)');return}
- try{const v=await(await fetch(url+'?t='+Date.now())).json();
+ if(updateChecking)return;updateChecking=true;if(state.role)render();
+ try{const v=await(await fetch(url+'?t='+Date.now())).json();updateInfo=v;
+  updateChecking=false;
   if(L.compareVersion(APP_CONFIG.version,v.version)<0){
-    if(confirm('فيه تحديث جديد '+v.version+'\n'+(v.notes||'')+'\nتنزله دلوقتي؟')&&v.apkUrl)location.href=v.apkUrl;
+    if(manual&&confirm('فيه تحديث جديد '+v.version+'\n'+(v.notes||'')+'\nتنزله دلوقتي؟')&&v.apkUrl)location.href=v.apkUrl;
   }else if(manual)alert('انت على آخر إصدار '+APP_CONFIG.version);
- }catch(e){if(manual)alert('مش قادر أوصل لخادم التحديث')}
+ }catch(e){updateChecking=false;if(manual)alert('مش قادر أوصل لخادم التحديث')}
+ if(state.role)render();
 }
 let authMode='login',authMsg='';
 window.setAuthMode=m=>{authMode=m;authMsg='';render()};
@@ -178,7 +195,7 @@ function dash(){
      const att=Object.values(dd.attendance||{}).filter(x=>x.status==='حاضر').length;
      return`<tr><td>${k}</td><td>${dd.sales?.net||0}</td><td class="red">${aa.shortageItems}</td><td>${att}</td></tr>`}).join('')}
    </table></div>`}
- return `<div class="card"><h2>${mgr()?'داشبورد متابعة الفرع':'حالة اليوم'}</h2>
+ return `${updateBannerHtml()}<div class="card"><h2>${mgr()?'داشبورد متابعة الفرع':'حالة اليوم'}</h2>
  <label>التاريخ</label><input type="date" value="${state.date}" onchange="changeDate(this.value)">
  <div class="grid">
  <div class="card">مبيعات اليوم<div class="big gold">${sales.net||0}</div></div>
@@ -311,12 +328,12 @@ function render(){
    ...(mgr()?[['settings','الإعدادات']]:[])];
  const views={dash,stock:stockView,sales:salesView,att:attendanceView,access:accessView,alerts:alertsView,settings:settingsView};
  $('#app').innerHTML=`<header><h1>سيستم إدارة الفرع</h1><small>${esc(state.name)} · ${mgr()?'مدير':'فريق'} · ${state.date}</small>${saveStatusHtml()}
- <button class="ghost" style="float:left" onclick="logout()">خروج</button></header>
+ <div class="header-actions">${updateButtonHtml()}<button class="ghost" onclick="logout()">خروج</button></div></header>
  <main>${(views[state.tab]||dash)()}</main>
  <nav>${tabs.map(([k,l])=>`<button class="${state.tab===k?'on':''}" onclick="state.tab='${k}';save();render()">${l}</button>`).join('')}</nav>`;
 }
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
-render();
+render();checkUpdate(false);
 if(Cloud.on&&Cloud.token()&&state.role){Cloud.profile().then(async p=>{await applyProfile(p);
   if(mgr()&&L.canAccess(p))state.cloudUsers=await Cloud.listProfiles().catch(()=>state.cloudUsers);state.accessEvents=await Cloud.listAccessEvents(50).catch(()=>state.accessEvents||[]);
   save();render();restoreOutbox();await syncFromCloud()}).catch(()=>{})}
