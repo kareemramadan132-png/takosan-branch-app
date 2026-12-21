@@ -1,0 +1,133 @@
+const L=window.BranchLogic,$=s=>document.querySelector(s);
+let state=JSON.parse(localStorage.getItem('branchApp')||'null')||{
+ role:null,name:'',products:window.SEED_PRODUCTS,employees:[],days:{},alerts:[],date:new Date().toISOString().slice(0,10),cat:'الكل',tab:'dash'};
+function save(){localStorage.setItem('branchApp',JSON.stringify(state))}
+function day(){if(!state.days[state.date])state.days[state.date]={stock:{},sales:{},attendance:{}};return state.days[state.date]}
+const mgr=()=>state.role==='manager';
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function refreshAlerts(){
+ const d=day();let a=[...L.missingChecks(d,state.role)];
+ if(mgr())a=a.concat(L.shortageAlerts(state.products,d.stock));
+ // أيام ناقصة سابقة (مدير)
+ if(mgr()){const today=new Date(state.date);
+   for(let i=1;i<=7;i++){const dt=new Date(today);dt.setDate(dt.getDate()-i);const k=dt.toISOString().slice(0,10);
+     const dd=state.days[k];if(!dd||!Object.values(dd.stock||{}).some(r=>r.counted!==''&&r.counted!=null)||!dd.sales?.net)
+       a.push({type:'missing_day',audience:'manager',title:'يوم ناقص تسجيل: '+k,body:'الجرد أو المبيعات مش مكتملين لليوم ده'});}}
+ state.alerts=a;return a;
+}
+async function checkUpdate(manual){
+ const url=APP_CONFIG.updateUrl;if(!url){if(manual)alert('لينك التحديث لسه متظبطش (GitHub)');return}
+ try{const v=await(await fetch(url+'?t='+Date.now())).json();
+  if(L.compareVersion(APP_CONFIG.version,v.version)<0){
+    if(confirm('فيه تحديث جديد '+v.version+'\n'+(v.notes||'')+'\nتنزله دلوقتي؟')&&v.apkUrl)location.href=v.apkUrl;
+  }else if(manual)alert('انت على آخر إصدار '+APP_CONFIG.version);
+ }catch(e){if(manual)alert('مش قادر أوصل لخادم التحديث')}
+}
+function loginView(){
+ $('#app').innerHTML=`<main><div class="card"><h1>سيستم إدارة الفرع</h1>
+ <p>تطبيق واحد، مستويين صلاحيات حسب تسجيل الدخول.</p>
+ ${Cloud.on?`<label>الإيميل</label><input id="em" type="email"><label>كلمة السر</label><input id="pw" type="password">
+ <p><button onclick="cloudLogin()">تسجيل الدخول</button></p>`:
+ `<p class="gold">وضع تجريبي محلي (Supabase لسه متصلش). اختر الدخول:</p>
+ <div class="grid"><button onclick="demoLogin('manager')">دخول المدير</button>
+ <button class="ghost" onclick="demoLogin('team')">دخول الفريق</button></div>`}
+ <p>الإصدار ${APP_CONFIG.version} <button class="ghost" onclick="checkUpdate(true)">فحص التحديثات</button></p></div></main>`;
+}
+window.demoLogin=async r=>{state.role=r;state.name=r==='manager'?'المدير':'الفريق';save();
+ await Notify.permission();await Notify.scheduleDaily(r);render();checkUpdate(false)};
+window.cloudLogin=async()=>{try{await Cloud.login($('#em').value,$('#pw').value);
+ const p=await Cloud.role();state.role=p.role;state.name=p.full_name||'';save();
+ await Notify.permission();await Notify.scheduleDaily(state.role);render();checkUpdate(false);
+ }catch(e){alert(e.message)}};
+window.logout=()=>{state.role=null;localStorage.removeItem('sb_token');save();render()};
+
+function dash(){
+ const d=day(),a=L.analyze(state.products,d.stock),alerts=refreshAlerts();
+ const sales=d.sales||{};
+ let trend='';if(mgr()){const keys=Object.keys(state.days).sort().slice(-7);
+   trend=`<div class="card"><h2>آخر 7 أيام</h2><table><tr><th>اليوم</th><th>مبيعات</th><th>أصناف عجز</th><th>حضور</th></tr>
+   ${keys.map(k=>{const dd=state.days[k];const aa=L.analyze(state.products,dd.stock||{});
+     const att=Object.values(dd.attendance||{}).filter(x=>x.status==='حاضر').length;
+     return`<tr><td>${k}</td><td>${dd.sales?.net||0}</td><td class="red">${aa.shortageItems}</td><td>${att}</td></tr>`}).join('')}
+   </table></div>`}
+ return `<div class="card"><h2>${mgr()?'داشبورد متابعة الفرع':'حالة اليوم'}</h2>
+ <label>التاريخ</label><input type="date" value="${state.date}" onchange="state.date=this.value;save();render()">
+ <div class="grid">
+ <div class="card">مبيعات اليوم<div class="big gold">${sales.net||0}</div></div>
+ <div class="card">أصناف عجز<div class="big red">${a.shortageItems}</div></div>
+ <div class="card">أصناف زيادة<div class="big blue">${a.surplusItems}</div></div>
+ <div class="card">مظبوط<div class="big green">${a.okItems}</div></div>
+ <div class="card">تنبيهات<div class="big">${alerts.length} ${alerts.length?'<span class="badge">!</span>':''}</div></div>
+ ${mgr()?`<div class="card">حاضر النهاردة<div class="big">${Object.values(d.attendance).filter(x=>x.status==='حاضر').length}/${state.employees.length}</div></div>`:''}
+ </div></div>
+ <div class="card"><h2>العجز والزيادة حسب الصنف (بالعدد بس)</h2><table>
+ <tr><th>الصنف</th><th>عجز</th><th>زيادة</th><th>ويست</th></tr>
+ ${L.CATEGORIES.map(c=>`<tr><td>${c}</td><td class="red">${a.byCat[c].shortageQty} (${a.byCat[c].shortageItems} صنف)</td>
+ <td class="blue">${a.byCat[c].surplusQty}</td><td>${a.byCat[c].waste}</td></tr>`).join('')}</table></div>${trend}`;
+}
+function stockView(){
+ const d=day();const list=state.products.filter(p=>p.active&&(state.cat==='الكل'||p.category===state.cat));
+ return `<div class="card"><h2>جرد اليوم ${state.date}</h2><p>الفريق يدخل الأرقام بس. المفروض والفرق والحالة بيتحسبوا لوحدهم.</p>
+ <div class="chips">${['الكل',...L.CATEGORIES].map(c=>`<button class="${state.cat===c?'':'ghost'}" onclick="state.cat='${c}';save();render()">${c}</button>`).join('')}</div>
+ <div style="overflow-x:auto"><table><tr><th>المنتج</th><th>أول اليوم</th><th>طلبية</th><th>ويست</th><th>مستهلك</th><th>المفروض</th><th>جرد فعلي</th><th>الفرق</th><th>الحالة</th></tr>
+ ${list.map(p=>{const r=d.stock[p.id]||{};const df=L.diff(r),st=L.status(r);
+  const inp=f=>`<input type="number" inputmode="decimal" value="${r[f]??''}" onchange="setStock(${p.id},'${f}',this.value)">`;
+  return`<tr><td>${esc(p.name)}<br><small>${p.category} · ${p.unit}</small></td><td>${inp('opening')}</td><td>${inp('incoming')}</td>
+  <td>${inp('waste')}</td><td>${inp('consumed')}</td><td>${L.expected(r)}</td><td>${inp('counted')}</td>
+  <td>${df??''}</td><td class="${st==='عجز'?'red':st==='زيادة'?'blue':'green'}">${st}</td></tr>`}).join('')}
+ </table></div></div>`;
+}
+window.setStock=(id,f,v)=>{const d=day();d.stock[id]=d.stock[id]||{};d.stock[id][f]=v;save();
+ const p=state.products.find(x=>x.id===id);const df=L.diff(d.stock[id]);
+ if(mgr()&&df!==null&&df<0)Notify.now('عجز: '+p.name,'العجز '+Math.abs(df)+' '+p.unit);
+ render()};
+function salesView(){const s=day().sales;const f=(k,l)=>`<label>${l}</label><input type="number" value="${s[k]??''}" onchange="day().sales.${k}=this.value;save()">`;
+ return`<div class="card"><h2>مبيعات ${state.date}</h2>${f('net','Net sales')}${f('takeaway','Take away')}
+ ${f('dinein','Dine in')}${f('delivery','Delivery')}${f('transactions','Total Transaction')}
+ ${f('sushiPop','Sushi pop')}${f('sushiBurger','Sushi burger')}${f('appOrders','App orders')}</div>`}
+function attendanceView(){if(!mgr())return`<div class="card">الحضور والانصراف للمدير بس.</div>`;
+ const d=day();
+ return`<div class="card"><h2>حضور وانصراف ${state.date}</h2>
+ ${state.employees.map((e,i)=>{const a=d.attendance[i]||{};
+  return`<div class="card"><b>${esc(e.name)}</b> ${esc(e.role||'')}
+  <div class="grid"><select onchange="setAtt(${i},'status',this.value)">
+  ${['','حاضر','غائب','إجازة','تأخير'].map(x=>`<option ${a.status===x?'selected':''}>${x}</option>`).join('')}</select>
+  <input type="time" value="${a.in||''}" onchange="setAtt(${i},'in',this.value)">
+  <input type="time" value="${a.out||''}" onchange="setAtt(${i},'out',this.value)"></div></div>`}).join('')||'<p>ضيف موظفين من الإعدادات.</p>'}
+ </div>`}
+window.setAtt=(i,f,v)=>{const d=day();d.attendance[i]=d.attendance[i]||{};d.attendance[i][f]=v;save();render()};
+function alertsView(){const a=refreshAlerts();
+ return`<div class="card"><h2>مركز التنبيهات</h2>
+ <p><button onclick="Notify.permission().then(()=>Notify.scheduleDaily(state.role)).then(()=>alert('اتظبطت التذكيرات اليومية'))">تفعيل التذكيرات اليومية</button></p>
+ ${a.map(x=>`<div class="card alert"><b>${esc(x.title)}</b><br>${esc(x.body)}</div>`).join('')||'<p class="green">مفيش تنبيهات. اليوم متسجل.</p>'}
+ </div>`}
+function settingsView(){if(!mgr())return`<div class="card">الإعدادات للمدير بس.</div>`;
+ return`<div class="card"><h2>الموظفين</h2>
+ ${state.employees.map((e,i)=>`<p>${esc(e.name)} <button class="ghost" onclick="state.employees.splice(${i},1);save();render()">حذف</button></p>`).join('')}
+ <label>اسم موظف</label><input id="emp"><p><button onclick="if(emp.value){state.employees.push({name:emp.value});save();render()}">إضافة موظف</button></p></div>
+ <div class="card"><h2>المنتجات (${state.products.length})</h2>
+ <label>اسم منتج</label><input id="pn"><label>الصنف</label><select id="pc">${L.CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select>
+ <label>الوحدة</label><input id="pu" value="جرام">
+ <p><button onclick="addProduct()">إضافة منتج</button></p>
+ ${state.products.map(p=>`<p>${esc(p.name)} · ${p.category} · ${p.unit}
+ <button class="ghost" onclick="toggleProduct(${p.id})">${p.active?'إيقاف':'تفعيل'}</button></p>`).join('')}</div>
+ <div class="card"><h2>التطبيق</h2><p>الإصدار ${APP_CONFIG.version}</p>
+ <button onclick="checkUpdate(true)">فحص التحديثات</button></div>`}
+window.addProduct=()=>{if(!pn.value)return;state.products.push({id:Date.now(),name:pn.value,category:pc.value,unit:pu.value||'جرام',parLevel:0,active:true});save();render()};
+window.toggleProduct=id=>{const p=state.products.find(x=>x.id===id);p.active=!p.active;save();render()};
+
+function render(){
+ if(!state.role)return loginView();
+ const alerts=refreshAlerts();
+ const tabs=[['dash',mgr()?'الداشبورد':'اليوم'],['stock','الجرد'],['sales','المبيعات'],
+   ...(mgr()?[['att','الحضور']]:[]),['alerts','التنبيهات'+(alerts.length?' ('+alerts.length+')':'')],
+   ...(mgr()?[['settings','الإعدادات']]:[])];
+ const views={dash,stock:stockView,sales:salesView,att:attendanceView,alerts:alertsView,settings:settingsView};
+ $('#app').innerHTML=`<header><h1>سيستم إدارة الفرع</h1><small>${esc(state.name)} · ${mgr()?'مدير':'فريق'} · ${state.date}</small>
+ <button class="ghost" style="float:left" onclick="logout()">خروج</button></header>
+ <main>${(views[state.tab]||dash)()}</main>
+ <nav>${tabs.map(([k,l])=>`<button class="${state.tab===k?'on':''}" onclick="state.tab='${k}';save();render()">${l}</button>`).join('')}</nav>`;
+}
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+render();

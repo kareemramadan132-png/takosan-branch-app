@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">سيستم إدارة الفرع</string>
+    <string name="title_activity_main">سيستم إدارة الفرع</string>
+    <string name="package_name">com.takosan.branch</string>
+    <string name="custom_url_scheme">com.takosan.branch</string>
+</resources>

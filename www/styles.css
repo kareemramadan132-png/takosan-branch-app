@@ -1,0 +1,15 @@
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,'Segoe UI',Tahoma,sans-serif;background:#12100c;color:#f5ead6}
+header{position:sticky;top:0;background:#1c1811;padding:14px 16px;border-bottom:2px solid #c9a227;z-index:5}
+h1{font-size:20px;margin:0;color:#e8c766}h2{color:#e8c766}main{padding:14px;max-width:900px;margin:auto;padding-bottom:90px}
+.card{background:#1e1a13;border:1px solid #3a3120;border-radius:16px;padding:14px;margin:10px 0}
+button{background:#c9a227;color:#12100c;border:0;border-radius:12px;padding:11px 16px;font-weight:700;cursor:pointer}
+button.ghost{background:#2a2417;color:#f5ead6;border:1px solid #c9a227}
+input,select{background:#0f0d09;color:#fff;border:1px solid #55482a;border-radius:10px;padding:9px;width:100%}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px}
+.big{font-size:30px;font-weight:800}.red{color:#ff7b6b}.blue{color:#7bc4ff}.green{color:#8fe38f}.gold{color:#e8c766}
+nav{position:fixed;bottom:0;left:0;right:0;background:#1c1811;display:flex;overflow-x:auto;border-top:2px solid #c9a227;z-index:5}
+nav button{flex:1;background:none;color:#f5ead6;border-radius:0;white-space:nowrap}nav button.on{color:#e8c766;text-decoration:underline}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:6px;border-bottom:1px solid #332b1b;text-align:right}
+td input{width:74px;padding:6px}.badge{background:#c0392b;color:#fff;border-radius:99px;padding:1px 8px;font-size:12px}
+.chips{display:flex;gap:6px;flex-wrap:wrap}.chips button{padding:7px 12px}.alert{border-right:4px solid #c0392b}
+label{font-size:13px;color:#cbbf9f;display:block;margin:8px 0 4px}
