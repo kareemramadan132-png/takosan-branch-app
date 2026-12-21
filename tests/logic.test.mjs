@@ -23,3 +23,99 @@ test('email normalize strips RTL/zero-width/spaces and lowercases',()=>{
  assert.equal(L.normalizeEmail('kareem ramadan132 @ gmail . com'),'kareemramadan132@gmail.com');
  assert.equal(L.isValidEmail('\u202Akareemramadan132@gmail.com\u202C'),true);
  assert.equal(L.isValidEmail('kareem@gmail'),false);});
+
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function until(fn,ms=2000){const t=Date.now();while(!fn()){if(Date.now()-t>ms)throw new Error('timeout');await sleep(2)}}
+
+test('cairo date around midnight (winter UTC+2, summer UTC+3)',()=>{
+ // شتا: 21:59 UTC = 23:59 القاهرة لسه نفس اليوم، 22:00 UTC = نص الليل يوم جديد
+ assert.equal(L.cairoDateKey(new Date('2026-12-20T21:59:00Z')),'2026-12-20');
+ assert.equal(L.cairoDateKey(new Date('2026-12-20T22:00:00Z')),'2026-12-21');
+ assert.equal(L.cairoDateKey(new Date('2026-12-20T23:30:00Z')),'2026-12-21'); // UTC كان هيقول 20
+ // صيف (توقيت صيفي UTC+3)
+ assert.equal(L.cairoDateKey(new Date('2026-07-01T20:59:00Z')),'2026-07-01');
+ assert.equal(L.cairoDateKey(new Date('2026-07-01T21:00:00Z')),'2026-07-02');
+});
+test('addDaysKey across month/year/leap boundaries',()=>{
+ assert.equal(L.addDaysKey('2026-12-21',-7),'2026-12-14');
+ assert.equal(L.addDaysKey('2027-01-01',-1),'2026-12-31');
+ assert.equal(L.addDaysKey('2028-03-01',-1),'2028-02-29');
+ assert.equal(L.addDaysKey('2026-02-28',1),'2026-03-01');
+});
+test('save queue: rapid pushes for different entities are all sent, none lost',async()=>{
+ const sent=[];const q=L.createSaveQueue({delay:5,retryDelays:[5]});
+ q.push('stock:2026-12-21:1',async()=>{sent.push('stock1')});
+ q.push('stock:2026-12-21:2',async()=>{sent.push('stock2')});
+ q.push('sales:2026-12-21',async()=>{sent.push('sales')});
+ q.push('att:2026-12-21:7',async()=>{sent.push('att')});
+ q.push('product:3',async()=>{sent.push('product')});
+ await until(()=>q.status()==='saved'&&sent.length===5);
+ assert.deepEqual([...sent].sort(),['att','product','sales','stock1','stock2']);
+});
+test('save queue: same entity coalesces to latest value only',async()=>{
+ const sent=[];const q=L.createSaveQueue({delay:10,retryDelays:[5]});
+ q.push('sales:d',async()=>{sent.push(1)});
+ q.push('sales:d',async()=>{sent.push(2)});
+ q.push('sales:d',async()=>{sent.push(3)});
+ await until(()=>q.status()==='saved');
+ assert.deepEqual(sent,[3]);
+});
+test('save queue: edit while a save is running is sent after it',async()=>{
+ const sent=[];const q=L.createSaveQueue({delay:1,retryDelays:[5]});
+ q.push('stock:d:1',async()=>{await sleep(20);sent.push('old')});
+ await sleep(5); // الحفظ الأول شغال
+ q.push('stock:d:1',async()=>{sent.push('new')});
+ await until(()=>q.status()==='saved');
+ assert.deepEqual(sent,['old','new']);
+});
+test('save queue: network failure retries with backoff then succeeds',async()=>{
+ let tries=0;const states=[];
+ const q=L.createSaveQueue({delay:1,retryDelays:[5,5],onStatus:s=>states.push(s)});
+ q.push('sales:d',async()=>{tries++;if(tries<3)throw new Error('offline')});
+ await until(()=>q.status()==='saved');
+ assert.equal(tries,3);
+ assert.ok(states.includes('error'));assert.equal(states[states.length-1],'saved');
+});
+test('save queue: exhausted retries stay pending until retryFailed succeeds',async()=>{
+ let fail=true,tries=0;
+ const q=L.createSaveQueue({delay:1,retryDelays:[5]});
+ q.push('stock:d:9',async()=>{tries++;if(fail)throw new Error('offline')});
+ await until(()=>q.status()==='error'&&tries===2);
+ await sleep(20);
+ assert.equal(q.hasPending('stock:d:9'),true); // المزامنة ما تكتبش فوقه
+ fail=false;q.retryFailed();
+ await until(()=>q.status()==='saved');
+ assert.equal(q.hasPending('stock:d:9'),false);
+});
+test('save queue: session_expired is not retried',async()=>{
+ let tries=0;const q=L.createSaveQueue({delay:1,retryDelays:[5,5,5]});
+ const e=new Error('انتهت الجلسة');e.code='session_expired';
+ q.push('sales:d',async()=>{tries++;throw e});
+ await until(()=>q.status()==='error');
+ await sleep(30);assert.equal(tries,1);
+ assert.equal(q.hasPending('sales:d'),true);
+});
+test('cloud merge does not overwrite pending local edits',()=>{
+ const stock={1:{opening:0,incoming:0,waste:0,consumed:0,counted:99},2:{opening:0,incoming:0,waste:0,consumed:0,counted:1}};
+ L.applyCloudStock(stock,[{product_id:1,opening:5,incoming:5,waste:0,consumed:0,counted:10},
+   {product_id:2,opening:5,incoming:5,waste:0,consumed:0,counted:10}],new Set(['1']));
+ assert.equal(stock[1].counted,99); // pending: المحلي يكسب
+ assert.equal(stock[2].counted,10); // مش pending: السحابة تكسب
+ const att={7:{status:'حاضر',in:'09:00',out:''}};
+ L.applyCloudAttendance(att,[{employee_id:7,status:'غائب',check_in:null,check_out:null}],new Set(['7']));
+ assert.equal(att[7].status,'حاضر');
+});
+test('outbox persists unsent payloads and only clears the exact one sent',()=>{
+ const store={};const storage={getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=v}};
+ const o1=L.createOutbox(storage,'branchOutbox');
+ o1.set('sales:2026-12-21',{kind:'sales',date:'2026-12-21',sales:{net:100}});
+ o1.set('stock:2026-12-21:1',{kind:'stock',date:'2026-12-21',id:1,row:{counted:5}});
+ const o2=L.createOutbox(storage,'branchOutbox'); // محاكاة إعادة فتح التطبيق
+ assert.deepEqual(Object.keys(o2.all()).sort(),['sales:2026-12-21','stock:2026-12-21:1']);
+ // قيمة أحدث اتحفظت أثناء الإرسال: نجاح القديمة ما يمسحش الجديدة
+ o2.set('sales:2026-12-21',{kind:'sales',date:'2026-12-21',sales:{net:200}});
+ assert.equal(o2.removeIf('sales:2026-12-21',{kind:'sales',date:'2026-12-21',sales:{net:100}}),false);
+ assert.equal(o2.has('sales:2026-12-21'),true);
+ assert.equal(o2.removeIf('sales:2026-12-21',{kind:'sales',date:'2026-12-21',sales:{net:200}}),true);
+ assert.equal(o2.has('sales:2026-12-21'),false);
+});

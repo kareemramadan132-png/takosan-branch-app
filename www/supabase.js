@@ -4,6 +4,60 @@ window.Cloud={
  token(){return localStorage.getItem('sb_token')||''},
  headers(extra){return Object.assign({apikey:APP_CONFIG.supabaseAnonKey,
    Authorization:'Bearer '+(this.token()||APP_CONFIG.supabaseAnonKey)},extra||{})},
+ // التطبيق بيظبطها: بتتنادى لما الجلسة تنتهي فعلًا والتجديد يفشل،
+ // عشان يمسح الحالة ويرجع لشاشة الدخول برسالة عربية بدل الفشل الصامت.
+ onSessionExpired:null,
+ _refreshing:null,
+ sessionExpiredError(){const e=new Error('انتهت الجلسة، سجل دخول تاني عشان تكمل');
+   e.code='session_expired';e.status=401;return e},
+ clearSession(){localStorage.removeItem('sb_token');localStorage.removeItem('sb_refresh')},
+ expireSession(){this.clearSession();
+   if(this.onSessionExpired)try{this.onSessionExpired()}catch(e){}
+   throw this.sessionExpiredError()},
+ // تجديد التوكن بـ sb_refresh. single-flight: نداءات متوازية بتشارك تجديد واحد.
+ // رفض صريح من خادم الدخول (400/401) = الجلسة انتهت. فشل شبكة/5xx = مش انتهاء:
+ // منمسحش الجلسة ونسيب الخطأ يطلع عشان طابور الحفظ يعيد المحاولة.
+ refreshSession(){
+   if(this._refreshing)return this._refreshing;
+   const rt=localStorage.getItem('sb_refresh');
+   if(!rt)return Promise.reject(this.sessionExpiredError());
+   this._refreshing=(async()=>{
+     let r;
+     try{r=await fetch(APP_CONFIG.supabaseUrl+'/auth/v1/token?grant_type=refresh_token',
+       {method:'POST',headers:{apikey:APP_CONFIG.supabaseAnonKey,'Content-Type':'application/json'},
+        body:JSON.stringify({refresh_token:rt})});}
+     catch(e){throw e} // أوفلاين: الجلسة لسه موجودة محليًا
+     if(!r.ok){
+       if(r.status===400||r.status===401)this.expireSession();
+       const e=new Error('مش قادر أجدد الجلسة دلوقتي');e.status=r.status;throw e;}
+     const d=await r.json();
+     if(!d.access_token)this.expireSession();
+     localStorage.setItem('sb_token',d.access_token);
+     if(d.refresh_token)localStorage.setItem('sb_refresh',d.refresh_token);
+     return d.access_token;
+   })().finally(()=>{this._refreshing=null});
+   return this._refreshing;
+ },
+ // كل نداءات البيانات (قراءة/كتابة/فحص حالة) بتعدي هنا: عند 401 نجدد
+ // الجلسة ونعيد المحاولة مرة واحدة بالتوكن الجديد. الدخول/التسجيل بره ده.
+ async request(path,options){
+   options=options||{};
+   const usedToken=this.token();
+   const send=()=>fetch(APP_CONFIG.supabaseUrl+path,Object.assign({},options,
+     {headers:this.headers(options.headers)}));
+   let r=await send();
+   if(r.status!==401||!usedToken)return r;
+   // توكن اتجدد أصلًا من نداء متوازي؟ جرب بيه على طول من غير تجديد تاني.
+   if(this.token()&&this.token()!==usedToken)r=await send();
+   else{
+     if(!localStorage.getItem('sb_refresh'))this.expireSession();
+     await this.refreshSession(); // بيرمي session_expired لو التجديد اترفض
+     r=await send();
+   }
+   if(r.status===401)this.expireSession();
+   return r;
+ },
+ async checked(r){if(!r.ok){const e=new Error(await r.text());e.status=r.status;throw e}return r},
  deviceInfo(){
    let id=localStorage.getItem('branch_device_id');
    if(!id){id=(crypto.randomUUID?crypto.randomUUID():'dev-'+Date.now()+'-'+Math.random().toString(36).slice(2));
@@ -47,9 +101,8 @@ window.Cloud={
    return {user,session:false}; // محتاج تأكيد إيميل الأول
  },
  async rpc(fn,args){
-   const r=await fetch(APP_CONFIG.supabaseUrl+'/rest/v1/rpc/'+fn,{method:'POST',
-     headers:this.headers({'Content-Type':'application/json'}),body:JSON.stringify(args||{})});
-   if(!r.ok)throw new Error(await r.text());
+   const r=await this.checked(await this.request('/rest/v1/rpc/'+fn,{method:'POST',
+     headers:{'Content-Type':'application/json'},body:JSON.stringify(args||{})}));
    const t=await r.text();return t?JSON.parse(t):null;
  },
  // ينشئ/يحدّث بروفايل المستخدم الحالي (pending افتراضيًا) ويسجل آخر فتح + الجهاز.
@@ -65,20 +118,20 @@ window.Cloud={
      'device_name,platform,app_version,approved_at,blocked_at&order=last_seen_at.desc.nullslast');
  },
  async setAccess(id,status){ // مدير بس — RLS يرفض غير المدير
-   const r=await fetch(APP_CONFIG.supabaseUrl+'/rest/v1/profiles?id=eq.'+encodeURIComponent(id),
-     {method:'PATCH',headers:this.headers({'Content-Type':'application/json',Prefer:'return=representation'}),
-      body:JSON.stringify({status})});
-   if(!r.ok)throw new Error(await r.text());return r.json();
+   const r=await this.checked(await this.request('/rest/v1/profiles?id=eq.'+encodeURIComponent(id),
+     {method:'PATCH',headers:{'Content-Type':'application/json',Prefer:'return=representation'},
+      body:JSON.stringify({status})}));
+   return r.json();
  },
  async get(path){
-   const r=await fetch(APP_CONFIG.supabaseUrl+'/rest/v1/'+path,{headers:this.headers()});
-   if(!r.ok)throw new Error(await r.text());return r.json();
+   const r=await this.checked(await this.request('/rest/v1/'+path,{}));
+   return r.json();
  },
  async upsert(table,rows,onConflict){
-   const r=await fetch(APP_CONFIG.supabaseUrl+'/rest/v1/'+table+'?on_conflict='+onConflict,{method:'POST',
-     headers:this.headers({'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'}),
-     body:JSON.stringify(rows)});
-   if(!r.ok)throw new Error(await r.text());return true;
+   await this.checked(await this.request('/rest/v1/'+table+'?on_conflict='+onConflict,{method:'POST',
+     headers:{'Content-Type':'application/json',Prefer:'resolution=merge-duplicates,return=minimal'},
+     body:JSON.stringify(rows)}));
+   return true;
  }
 
  ,async loadProducts(){return this.get('products?select=id,name,category,unit,par_level,active&order=id')},
@@ -92,19 +145,19 @@ window.Cloud={
    delivery:n(sales.delivery),transactions:n(sales.transactions),sushi_pop:n(sales.sushiPop),sushi_burger:n(sales.sushiBurger),
    app_orders:n(sales.appOrders),entered_by:uid||null,updated_at:new Date().toISOString()}],'business_date')},
  async loadEmployees(){return this.get('employees?select=id,name,role,shift,active&order=id')},
- async addEmployee(name){const r=await fetch(APP_CONFIG.supabaseUrl+'/rest/v1/employees',{method:'POST',
-   headers:this.headers({'Content-Type':'application/json',Prefer:'return=representation'}),body:JSON.stringify({name})});
-   if(!r.ok)throw new Error(await r.text());return (await r.json())[0]},
- async deleteEmployee(id){const r=await fetch(APP_CONFIG.supabaseUrl+'/rest/v1/employees?id=eq.'+id,{method:'DELETE',headers:this.headers()});
-   if(!r.ok)throw new Error(await r.text());return true},
+ async addEmployee(name){const r=await this.checked(await this.request('/rest/v1/employees',{method:'POST',
+   headers:{'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify({name})}));
+   return (await r.json())[0]},
+ async deleteEmployee(id){await this.checked(await this.request('/rest/v1/employees?id=eq.'+id,{method:'DELETE'}));
+   return true},
  async loadAttendance(date){return this.get('attendance?select=employee_id,status,check_in,check_out&business_date=eq.'+date)},
  async saveAttendance(date,employeeId,a){return this.upsert('attendance',[{business_date:date,employee_id:employeeId,
    status:a.status||null,check_in:a.in||null,check_out:a.out||null}],'business_date,employee_id')},
- async addProduct(prod){const r=await fetch(APP_CONFIG.supabaseUrl+'/rest/v1/products',{method:'POST',
-   headers:this.headers({'Content-Type':'application/json',Prefer:'return=representation'}),
-   body:JSON.stringify({name:prod.name,category:prod.category,unit:prod.unit})});
-   if(!r.ok)throw new Error(await r.text());return (await r.json())[0]},
- async setProductActive(id,active){const r=await fetch(APP_CONFIG.supabaseUrl+'/rest/v1/products?id=eq.'+id,
-   {method:'PATCH',headers:this.headers({'Content-Type':'application/json'}),body:JSON.stringify({active})});
-   if(!r.ok)throw new Error(await r.text());return true}
+ async addProduct(prod){const r=await this.checked(await this.request('/rest/v1/products',{method:'POST',
+   headers:{'Content-Type':'application/json',Prefer:'return=representation'},
+   body:JSON.stringify({name:prod.name,category:prod.category,unit:prod.unit})}));
+   return (await r.json())[0]},
+ async setProductActive(id,active){await this.checked(await this.request('/rest/v1/products?id=eq.'+id,
+   {method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({active})}));
+   return true}
 };

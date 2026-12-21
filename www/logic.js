@@ -37,8 +37,104 @@
      .toLowerCase();
  }
  function isValidEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizeEmail(v))}
+ // تاريخ العمل بتوقيت القاهرة (مش UTC): حوالين نص الليل UTC بيبقى لسه امبارح عندنا.
+ const cairoFmt=(typeof Intl!=='undefined'&&Intl.DateTimeFormat)
+   ?new Intl.DateTimeFormat('en-GB',{timeZone:'Africa/Cairo',year:'numeric',month:'2-digit',day:'2-digit'}):null;
+ function cairoDateKey(now){
+   const d=now instanceof Date?now:new Date(now==null?Date.now():now);
+   if(cairoFmt){const p={};for(const x of cairoFmt.formatToParts(d))p[x.type]=x.value;
+     return p.year+'-'+p.month+'-'+p.day;}
+   return d.toISOString().slice(0,10); // fallback لو Intl مش متاح
+ }
+ function cairoToday(now){return cairoDateKey(now)}
+ // حساب أيام على مفتاح تاريخ YYYY-MM-DD من غير ما المنطقة الزمنية تلعب فيه.
+ function addDaysKey(key,n){
+   const[a,b,c]=String(key).split('-').map(Number);
+   const d=new Date(Date.UTC(a,b-1,c));d.setUTCDate(d.getUTCDate()+n);
+   return d.toISOString().slice(0,10);
+ }
+ // دمج صفوف السحابة في المحلي من غير الكتابة فوق تعديلات لسه ما اتبعتتش (pending).
+ function applyCloudStock(stock,rows,pendingIds){
+   const skip=pendingIds instanceof Set?pendingIds:new Set(pendingIds||[]);
+   for(const r of rows||[]){if(skip.has(r.product_id)||skip.has(String(r.product_id)))continue;
+     stock[r.product_id]={opening:r.opening,incoming:r.incoming,waste:r.waste,consumed:r.consumed,counted:r.counted??''};}
+   return stock;
+ }
+ function applyCloudAttendance(att,rows,pendingIds){
+   const skip=pendingIds instanceof Set?pendingIds:new Set(pendingIds||[]);
+   for(const a of rows||[]){if(skip.has(a.employee_id)||skip.has(String(a.employee_id)))continue;
+     att[a.employee_id]={status:a.status||'',in:(a.check_in||'').slice(0,5),out:(a.check_out||'').slice(0,5)};}
+   return att;
+ }
+ // طابور حفظ سحابي: كل مفتاح (كيان) له حفظه المستقل، فتعديل سريع على كيان
+ // ما يلغييش حفظ كيان تاني. نفس الكيان: آخر قيمة بس هي اللي تتبعت (coalesce).
+ // فشل شبكة: إعادة محاولة بـ backoff، ولو خلصت المحاولات التعديل يفضل pending
+ // (فالمزامنة ما تكتبش فوقه) لحد ما retryFailed تنجح. انتهاء جلسة: من غير إعادة.
+ function createSaveQueue(opts){
+   opts=opts||{};
+   const delay=opts.delay==null?400:opts.delay;
+   const retryDelays=opts.retryDelays||[1000,3000,8000];
+   const onStatus=opts.onStatus||(()=>{});
+   const entries=new Map(); // key -> {task,timer,running,dirty,failed,attempts,retrying}
+   let lastStatus='';
+   function status(){
+     let busy=false,problem=false;
+     for(const e of entries.values()){busy=true;if(e.failed||e.retrying)problem=true;}
+     return problem?'error':busy?'saving':'saved';
+   }
+   function emit(){const s=status();
+     if(s!==lastStatus){if(!(lastStatus===''&&s==='saved'))onStatus(s);lastStatus=s;}}
+   function schedule(key,e,ms){clearTimeout(e.timer);e.timer=setTimeout(()=>run(key,e),ms);}
+   async function run(key,e){
+     if(e.running)return;e.running=true;e.retrying=false;emit();
+     try{await e.task();}
+     catch(err){
+       e.running=false;
+       if(e.dirty){e.task=e.dirty;e.dirty=null;e.attempts=0;schedule(key,e,delay);emit();return;}
+       if(err&&(err.code==='session_expired'||err.status===401)){e.failed=true;emit();return;}
+       e.attempts++;
+       if(e.attempts<=retryDelays.length){e.retrying=true;schedule(key,e,retryDelays[e.attempts-1]);}
+       else e.failed=true;
+       emit();return;
+     }
+     e.running=false;
+     if(e.dirty){e.task=e.dirty;e.dirty=null;e.attempts=0;run(key,e);return;}
+     entries.delete(key);emit();
+   }
+   return {
+     push(key,task){
+       let e=entries.get(key);
+       if(!e){e={task,timer:null,running:false,dirty:null,failed:false,attempts:0,retrying:false};
+         entries.set(key,e);schedule(key,e,delay);}
+       else if(e.running){e.dirty=task;}
+       else{e.task=task;e.failed=false;e.retrying=false;e.attempts=0;schedule(key,e,delay);}
+       emit();
+     },
+     hasPending(key){return entries.has(key)},
+     pendingKeys(){return [...entries.keys()]},
+     status,
+     retryFailed(){for(const[key,e]of entries)if(e.failed&&!e.running){
+       e.failed=false;e.attempts=0;schedule(key,e,0);}emit();}
+   };
+ }
+ // صندوق صادر محفوظ: تعديلات لسه ما وصلتش السحابة بتفضل متسجلة على الجهاز،
+ // فلو التطبيق اتقفل وهي واقفة، ترجع تتبعت بعد الفتح/الدخول والمزامنة ما
+ // تكتبش فوقها. الحذف بيحصل بس لو المحفوظ هو نفس اللي اتبعت ونجح.
+ function createOutbox(storage,storageKey){
+   let map={};
+   try{map=JSON.parse(storage.getItem(storageKey)||'{}')||{}}catch(e){map={}}
+   const persist=()=>{try{storage.setItem(storageKey,JSON.stringify(map))}catch(e){}};
+   return {
+     set(key,payload){map[key]=payload;persist()},
+     removeIf(key,payload){
+       if(JSON.stringify(map[key])===JSON.stringify(payload)){delete map[key];persist();return true}
+       return false;},
+     has(key){return key in map},
+     all(){return Object.assign({},map)}
+   };
+ }
  function canAccess(profile){return !!profile&&profile.status==='approved'}
  function accessLabel(status){return {pending:'بانتظار موافقة المدير',approved:'مسموح',blocked:'محظور'}[status]||'بانتظار موافقة المدير'}
- const api={CATEGORIES,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,canAccess,accessLabel,normalizeEmail,isValidEmail};
+ const api={CATEGORIES,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,canAccess,accessLabel,normalizeEmail,isValidEmail,cairoDateKey,cairoToday,addDaysKey,applyCloudStock,applyCloudAttendance,createSaveQueue,createOutbox};
  if(typeof module!=='undefined')module.exports=api; g.BranchLogic=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -1,7 +1,7 @@
 const L=window.BranchLogic,$=s=>document.querySelector(s);
 let state=JSON.parse(localStorage.getItem('branchApp')||'null')||{
  role:null,name:'',accessStatus:null,profileId:null,accessUsers:null,
- products:window.SEED_PRODUCTS,employees:[],days:{},alerts:[],date:new Date().toISOString().slice(0,10),cat:'الكل',tab:'dash'};
+ products:window.SEED_PRODUCTS,employees:[],days:{},alerts:[],date:L.cairoToday(),cat:'الكل',tab:'dash'};
 // محاكاة محلية لإدارة الدخول (وضع تجريبي من غير سحابة)
 function demoUsers(){if(!state.accessUsers)state.accessUsers=[
  {id:'demo-manager',full_name:'المدير',email:'manager@demo',role:'manager',status:'approved',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'},
@@ -9,7 +9,12 @@ function demoUsers(){if(!state.accessUsers)state.accessUsers=[
  {id:'demo-new',full_name:'مستخدم جديد',email:'new@demo',role:'team',status:'pending',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'}];
  return state.accessUsers}
 function save(){localStorage.setItem('branchApp',JSON.stringify(state))}
-function day(){if(!state.days[state.date])state.days[state.date]={stock:{},sales:{},attendance:{}};return state.days[state.date]}
+function dayFor(date){if(!state.days[date])state.days[date]={stock:{},sales:{},attendance:{}};return state.days[date]}
+function day(){return dayFor(state.date)}
+// عند إعادة فتح التطبيق نرجع لليوم الحالي (القاهرة) دايمًا؛ اختيار تاريخ قديم
+// يدويًا للمراجعة بيشتغل جوه نفس الجلسة بس ومبيتلزقش لتاني يوم.
+let manualDate=false;
+state.date=L.cairoToday();save();
 const mgr=()=>state.role==='manager';
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
@@ -17,8 +22,8 @@ function refreshAlerts(){
  const d=day();let a=[...L.missingChecks(d,state.role)];
  if(mgr())a=a.concat(L.shortageAlerts(state.products,d.stock));
  // أيام ناقصة سابقة (مدير)
- if(mgr()){const today=new Date(state.date);
-   for(let i=1;i<=7;i++){const dt=new Date(today);dt.setDate(dt.getDate()-i);const k=dt.toISOString().slice(0,10);
+ if(mgr()){const today=L.cairoToday();
+   for(let i=1;i<=7;i++){const k=L.addDaysKey(today,-i);
      const dd=state.days[k];if(!dd||!Object.values(dd.stock||{}).some(r=>r.counted!==''&&r.counted!=null)||!dd.sales?.net)
        a.push({type:'missing_day',audience:'manager',title:'يوم ناقص تسجيل: '+k,body:'الجرد أو المبيعات مش مكتملين لليوم ده'});}}
  state.alerts=a;return a;
@@ -73,47 +78,87 @@ async function applyProfile(p){state.role=p.role||'team';state.name=p.full_name|
  state.profileId=p.id||null;state.accessStatus=p.status||'pending';save();
  if(L.canAccess(p)){await Notify.permission();await Notify.scheduleDaily(state.role)}}
 const isCloudUser=()=>Cloud.on&&!!Cloud.token()&&state.profileId&&!String(state.profileId).startsWith('demo-');
-let syncTimer=null;
-function cloudPush(fn){if(!isCloudUser()||!L.canAccess({status:state.accessStatus}))return;
- clearTimeout(syncTimer);syncTimer=setTimeout(()=>{fn().catch(e=>alert('متحفظش على السحابة: '+e.message))},400)}
+let saveStatus='';
+const saveQueue=L.createSaveQueue({delay:400,retryDelays:[1000,3000,8000],
+ onStatus:st=>{saveStatus=st;paintSaveStatus()}});
+function saveStatusHtml(){
+ if(!isCloudUser())return'';
+ if(!saveStatus)return'<small id="saveStatus"></small>';
+ const t={saving:'بيحفظ على السحابة…',saved:'اتحفظ ✓',
+   error:'في مشكلة في الحفظ — دوس لإعادة المحاولة'}[saveStatus]||'';
+ const c=saveStatus==='error'?'red':saveStatus==='saved'?'green':'gold';
+ return ` <small id="saveStatus" class="${c}" ${saveStatus==='error'?'onclick="saveQueue.retryFailed()" style="cursor:pointer"':''}>${t}</small>`}
+function paintSaveStatus(){const el=document.getElementById('saveStatus');
+ if(el)el.outerHTML=saveStatusHtml()||'<small id="saveStatus"></small>';
+ else if(saveStatus&&state.role&&L.canAccess({status:state.accessStatus}))render()}
+// كل كيان بمفتاحه: تعديل سريع على منتج ما يلغييش حفظ المبيعات أو الحضور.
+// الـ payload بيتحفظ في صندوق صادر على الجهاز لحد ما الحفظ ينجح فعلًا.
+const outbox=L.createOutbox(localStorage,'branchOutbox');
+function cloudPush(key,fn,payload){if(!isCloudUser()||!L.canAccess({status:state.accessStatus}))return;
+ if(payload)outbox.set(key,payload);
+ saveQueue.push(key,async()=>{await fn();if(payload)outbox.removeIf(key,payload)})}
+function taskForPayload(p){
+ if(p.kind==='stock')return()=>Cloud.saveStock(p.date,p.id,p.row,state.profileId);
+ if(p.kind==='sales')return()=>Cloud.saveSales(p.date,p.sales,state.profileId);
+ if(p.kind==='att')return()=>Cloud.saveAttendance(p.date,p.id,p.a);
+ if(p.kind==='product')return()=>Cloud.setProductActive(p.id,p.active);
+ return null}
+// بعد الدخول/إعادة الفتح: رجّع اللي كان واقف للطابور قبل أي مزامنة،
+// عشان المزامنة ما تكتبش فوقه وهو لسه ما اتبعتش.
+function restoreOutbox(){const all=outbox.all();
+ for(const key of Object.keys(all)){if(saveQueue.hasPending(key))continue;
+   const fn=taskForPayload(all[key]);if(fn)cloudPush(key,fn,all[key])}
+ saveQueue.retryFailed()}
+// الجلسة انتهت والتجديد فشل: نرجع لشاشة الدخول برسالة واضحة.
+Cloud.onSessionExpired=()=>{state.role=null;state.accessStatus=null;state.profileId=null;
+ authMode='login';authMsg='انتهت الجلسة، سجل دخول تاني عشان تكمل. تعديلاتك اللي لسه ما اتحفظتش محفوظة على الجهاز وهتتبعت بعد الدخول.';
+ save();render()};
 async function syncFromCloud(){if(!isCloudUser()||!L.canAccess({status:state.accessStatus}))return;
+ const date=state.date;
  try{const prods=await Cloud.loadProducts();
-  if(prods&&prods.length)state.products=prods.map(x=>({id:x.id,name:x.name,category:x.category,unit:x.unit,parLevel:x.par_level||0,active:x.active!==false}));
-  const d=day();
-  const stock=await Cloud.loadStock(state.date);
-  (stock||[]).forEach(r=>{d.stock[r.product_id]={opening:r.opening,incoming:r.incoming,waste:r.waste,consumed:r.consumed,counted:r.counted??''}});
-  const sales=await Cloud.loadSales(state.date);
-  if(sales)d.sales={net:sales.net??'',takeaway:sales.takeaway??'',dinein:sales.dine_in??'',delivery:sales.delivery??'',
+  if(prods&&prods.length)state.products=prods.map(x=>{const local=state.products.find(p=>p.id===x.id);
+    return{id:x.id,name:x.name,category:x.category,unit:x.unit,parLevel:x.par_level||0,
+      active:saveQueue.hasPending('product:'+x.id)&&local?local.active:x.active!==false}});
+  const d=dayFor(date);
+  const pendingIds=prefix=>new Set(saveQueue.pendingKeys()
+    .filter(k=>k.startsWith(prefix+date+':')).map(k=>k.slice((prefix+date+':').length)));
+  const stock=await Cloud.loadStock(date);
+  L.applyCloudStock(d.stock,stock,pendingIds('stock:'));
+  const sales=await Cloud.loadSales(date);
+  if(sales&&!saveQueue.hasPending('sales:'+date))d.sales={net:sales.net??'',takeaway:sales.takeaway??'',dinein:sales.dine_in??'',delivery:sales.delivery??'',
     transactions:sales.transactions??'',sushiPop:sales.sushi_pop??'',sushiBurger:sales.sushi_burger??'',appOrders:sales.app_orders??''};
   if(mgr()){const emps=await Cloud.loadEmployees().catch(()=>null);
    if(emps)state.employees=emps.filter(e=>e.active!==false);
-   const att=await Cloud.loadAttendance(state.date).catch(()=>[]);
-   (att||[]).forEach(a=>{d.attendance[a.employee_id]={status:a.status||'',in:(a.check_in||'').slice(0,5),out:(a.check_out||'').slice(0,5)}});}
+   const att=await Cloud.loadAttendance(date).catch(()=>[]);
+   L.applyCloudAttendance(d.attendance,att,pendingIds('att:'));}
   save();render();
- }catch(e){/* keep local data if offline */}}
-window.changeDate=async v=>{state.date=v;save();render();await syncFromCloud()};
+ }catch(e){/* أوفلاين: نكمل بالبيانات المحلية. انتهاء الجلسة بيعالجه onSessionExpired */}}
+window.changeDate=async v=>{manualDate=v!==L.cairoToday();state.date=v;save();render();await syncFromCloud()};
+// التطبيق فضل مفتوح وعدى نص الليل: نرجع لليوم الجديد لو مفيش مراجعة يدوية لتاريخ قديم.
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible'||manualDate)return;
+ const t=L.cairoToday();if(state.date!==t){state.date=t;save();render();syncFromCloud()}});
 window.cloudLogin=async()=>{const raw=$('#em').value,em=L.normalizeEmail(raw);$('#em').value=em;const pw=$('#pw').value;
  if(!L.isValidEmail(em))return alert('اكتب إيميل صحيح. اللي كتبته: '+(raw.trim()||'(فاضي)')+'\nمثال: name@gmail.com');
  if(!pw)return alert('اكتب كلمة السر');
  try{await Cloud.login(em,pw);
- await applyProfile(await Cloud.profile());authMsg='';render();await syncFromCloud();checkUpdate(false);
- }catch(e){alert(e.message)}};
+ await applyProfile(await Cloud.profile());authMsg='';render();restoreOutbox();await syncFromCloud();checkUpdate(false);
+ }catch(e){if(e.code!=='session_expired')alert(e.message)}};
 window.cloudSignup=async()=>{const nm=$('#nm').value.trim(),raw=$('#em').value,em=L.normalizeEmail(raw);$('#em').value=em;const pw=$('#pw').value;
  if(!nm)return alert('اكتب اسمك');
  if(!L.isValidEmail(em))return alert('اكتب إيميل صحيح. اللي كتبته: '+(raw.trim()||'(فاضي)')+'\nمثال: name@gmail.com');
  if(!pw||pw.length<6)return alert('كلمة السر 6 حروف أو أرقام على الأقل');
  try{const r=await Cloud.signup(nm,em,pw);
   if(r.session){ // دخل على طول: البروفايل pending -> شاشة انتظار موافقة المدير
-    await applyProfile(await Cloud.profile());authMsg='';render();await syncFromCloud();checkUpdate(false);}
+    await applyProfile(await Cloud.profile());authMsg='';render();restoreOutbox();await syncFromCloud();checkUpdate(false);}
   else{authMode='login';
     authMsg='الحساب اتعمل ✅ أكد إيميلك من الرسالة اللي وصلتك، وبعدين سجل دخول. هتفضل بانتظار موافقة المدير لحد ما يوافق.';
     render();}
- }catch(e){alert(e.message)}};
+ }catch(e){if(e.code!=='session_expired')alert(e.message)}};
 // إعادة فحص الحالة (بعد موافقة/حظر المدير) + تسجيل آخر فتح وجهاز
 window.recheckAccess=async()=>{try{
-  if(Cloud.on&&Cloud.token()){await applyProfile(await Cloud.profile());await syncFromCloud()}
+  if(Cloud.on&&Cloud.token()){await applyProfile(await Cloud.profile());restoreOutbox();await syncFromCloud()}
   else{const u=demoUsers().find(x=>x.id===state.profileId);if(u)state.accessStatus=u.status;save()}
-  render()}catch(e){alert(e.message)}};
+  render()}catch(e){if(e.code!=='session_expired')alert(e.message)}};
 window.logout=()=>{state.role=null;state.accessStatus=null;state.profileId=null;
  localStorage.removeItem('sb_token');localStorage.removeItem('sb_refresh');save();render()};
 function accessBlockedView(){const blocked=state.accessStatus==='blocked';
@@ -161,7 +206,7 @@ function stockView(){
   <td>${df??''}</td><td class="${st==='عجز'?'red':st==='زيادة'?'blue':'green'}">${st}</td></tr>`}).join('')}
  </table></div></div>`;
 }
-window.setStock=(id,f,v)=>{const d=day();d.stock[id]=d.stock[id]||{};d.stock[id][f]=v;save();cloudPush(()=>Cloud.saveStock(state.date,id,d.stock[id],state.profileId));
+window.setStock=(id,f,v)=>{const d=day(),date=state.date;d.stock[id]=d.stock[id]||{};d.stock[id][f]=v;save();const row={...d.stock[id]};cloudPush('stock:'+date+':'+id,()=>Cloud.saveStock(date,id,row,state.profileId),{kind:'stock',date,id,row});
  const p=state.products.find(x=>x.id===id);const df=L.diff(d.stock[id]);
  if(mgr()&&df!==null&&df<0)Notify.now('عجز: '+p.name,'العجز '+Math.abs(df)+' '+p.unit);
  render()};
@@ -169,7 +214,7 @@ function salesView(){const s=day().sales;const f=(k,l)=>`<label>${l}</label><inp
  return`<div class="card"><h2>مبيعات ${state.date}</h2>${f('net','Net sales')}${f('takeaway','Take away')}
  ${f('dinein','Dine in')}${f('delivery','Delivery')}${f('transactions','Total Transaction')}
  ${f('sushiPop','Sushi pop')}${f('sushiBurger','Sushi burger')}${f('appOrders','App orders')}</div>`}
-window.setSales=(k,v)=>{day().sales[k]=v;save();cloudPush(()=>Cloud.saveSales(state.date,day().sales,state.profileId))};
+window.setSales=(k,v)=>{const date=state.date;day().sales[k]=v;save();const sales={...day().sales};cloudPush('sales:'+date,()=>Cloud.saveSales(date,sales,state.profileId),{kind:'sales',date,sales})};
 function attendanceView(){if(!mgr())return`<div class="card">الحضور والانصراف للمدير بس.</div>`;
  const d=day();
  return`<div class="card"><h2>حضور وانصراف ${state.date}</h2>
@@ -180,7 +225,7 @@ function attendanceView(){if(!mgr())return`<div class="card">الحضور وال
   <input type="time" value="${a.in||''}" onchange="setAtt('${key}','in',this.value)">
   <input type="time" value="${a.out||''}" onchange="setAtt('${key}','out',this.value)"></div></div>`}).join('')||'<p>ضيف موظفين من الإعدادات.</p>'}
  </div>`}
-window.setAtt=(key,f,v)=>{const d=day();d.attendance[key]=d.attendance[key]||{};d.attendance[key][f]=v;save();render();if(isCloudUser()&&/^\d+$/.test(key))cloudPush(()=>Cloud.saveAttendance(state.date,+key,d.attendance[key]))};
+window.setAtt=(key,f,v)=>{const d=day(),date=state.date;d.attendance[key]=d.attendance[key]||{};d.attendance[key][f]=v;save();render();const a={...d.attendance[key]};if(isCloudUser()&&/^\d+$/.test(key))cloudPush('att:'+date+':'+key,()=>Cloud.saveAttendance(date,+key,a),{kind:'att',date,id:+key,a})};
 function alertsView(){const a=refreshAlerts();
  return`<div class="card"><h2>مركز التنبيهات</h2>
  <p><button onclick="Notify.permission().then(()=>Notify.scheduleDaily(state.role)).then(()=>alert('اتظبطت التذكيرات اليومية'))">تفعيل التذكيرات اليومية</button></p>
@@ -201,14 +246,14 @@ function accessView(){if(!mgr())return`<div class="card">إدارة الدخول
   ${u.status!=='blocked'?btn(u,'blocked','حظر'):''}</p></div>`).join('')||'<p>مفيش مستخدمين لسه. دوس تحديث القائمة.</p>'}
  </div>`}
 window.loadCloudUsers=async()=>{try{state.cloudUsers=await Cloud.listProfiles();save();render()}
- catch(e){alert(e.message)}};
+ catch(e){if(e.code!=='session_expired')alert(e.message)}};
 window.setAccess=async(id,status)=>{try{
   if(Cloud.on){await Cloud.setAccess(id,status);state.cloudUsers=await Cloud.listProfiles()}
   else{const u=demoUsers().find(x=>x.id===id);if(u)u.status=status}
-  save();render()}catch(e){alert(e.message)}};
+  save();render()}catch(e){if(e.code!=='session_expired')alert(e.message)}};
 function settingsView(){if(!mgr())return`<div class="card">الإعدادات للمدير بس.</div>`;
  return`<div class="card"><h2>الموظفين</h2>
- ${state.employees.map((e,i)=>`<p>${esc(e.name)} <button class="ghost" onclick="state.employees.splice(${i},1);save();render()">حذف</button></p>`).join('')}
+ ${state.employees.map((e,i)=>`<p>${esc(e.name)} <button class="ghost" onclick="delEmployee(${i})">حذف</button></p>`).join('')}
  <label>اسم موظف</label><input id="emp"><p><button onclick="addEmployee()">إضافة موظف</button></p></div>
  <div class="card"><h2>المنتجات (${state.products.length})</h2>
  <label>اسم منتج</label><input id="pn"><label>الصنف</label><select id="pc">${L.CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select>
@@ -221,16 +266,16 @@ function settingsView(){if(!mgr())return`<div class="card">الإعدادات ل
 window.addEmployee=async()=>{if(!emp.value)return;try{
    if(isCloudUser()){const e=await Cloud.addEmployee(emp.value);state.employees.push(e)}
    else state.employees.push({name:emp.value});
-   save();render()}catch(e){alert(e.message)}};
+   save();render()}catch(e){if(e.code!=='session_expired')alert(e.message)}};
 window.delEmployee=async i=>{const e=state.employees[i];try{
    if(isCloudUser()&&e.id)await Cloud.deleteEmployee(e.id);
-   state.employees.splice(i,1);save();render()}catch(err){alert(err.message)}};
+   state.employees.splice(i,1);save();render()}catch(err){if(err.code!=='session_expired')alert(err.message)}};
 window.addProduct=async()=>{if(!pn.value)return;const prod={name:pn.value,category:pc.value,unit:pu.value||'جرام'};
    try{if(isCloudUser()){const c=await Cloud.addProduct(prod);state.products.push({id:c.id,name:c.name,category:c.category,unit:c.unit,parLevel:0,active:true})}
    else state.products.push({id:Date.now(),...prod,parLevel:0,active:true});
-   save();render()}catch(e){alert(e.message)}};
-window.toggleProduct=async id=>{const p=state.products.find(x=>x.id===id);p.active=!p.active;save();render();
-   if(isCloudUser())try{await Cloud.setProductActive(id,p.active)}catch(e){alert(e.message)}};
+   save();render()}catch(e){if(e.code!=='session_expired')alert(e.message)}};
+window.toggleProduct=id=>{const p=state.products.find(x=>x.id===id);p.active=!p.active;save();render();
+   const active=p.active;cloudPush('product:'+id,()=>Cloud.setProductActive(id,active),{kind:'product',id,active})};
 
 function render(){
  if(!state.role)return loginView();
@@ -240,7 +285,7 @@ function render(){
    ...(mgr()?[['att','الحضور'],['access','إدارة الدخول']]:[]),['alerts','التنبيهات'+(alerts.length?' ('+alerts.length+')':'')],
    ...(mgr()?[['settings','الإعدادات']]:[])];
  const views={dash,stock:stockView,sales:salesView,att:attendanceView,access:accessView,alerts:alertsView,settings:settingsView};
- $('#app').innerHTML=`<header><h1>سيستم إدارة الفرع</h1><small>${esc(state.name)} · ${mgr()?'مدير':'فريق'} · ${state.date}</small>
+ $('#app').innerHTML=`<header><h1>سيستم إدارة الفرع</h1><small>${esc(state.name)} · ${mgr()?'مدير':'فريق'} · ${state.date}</small>${saveStatusHtml()}
  <button class="ghost" style="float:left" onclick="logout()">خروج</button></header>
  <main>${(views[state.tab]||dash)()}</main>
  <nav>${tabs.map(([k,l])=>`<button class="${state.tab===k?'on':''}" onclick="state.tab='${k}';save();render()">${l}</button>`).join('')}</nav>`;
@@ -249,4 +294,4 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.
 render();
 if(Cloud.on&&Cloud.token()&&state.role){Cloud.profile().then(async p=>{await applyProfile(p);
   if(mgr()&&L.canAccess(p))state.cloudUsers=await Cloud.listProfiles().catch(()=>state.cloudUsers);
-  save();render();await syncFromCloud()}).catch(()=>{})}
+  save();render();restoreOutbox();await syncFromCloud()}).catch(()=>{})}
