@@ -132,3 +132,7 @@ test('daily whatsapp report: sales, quantity-only shortage/surplus/waste, attend
  const team=L.dailyReport({...base,role:'team'});
  assert.equal(team.includes('الحضور'),false);
 });
+test('team sees only stock/order tab; manager unchanged',()=>{
+ assert.deepEqual(L.allowedTabs('team'),['stock']);
+ assert.deepEqual(L.allowedTabs('manager'),['dash','stock','sales','att','access','alerts','settings']);
+});

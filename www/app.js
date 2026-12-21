@@ -193,7 +193,7 @@ function accessBlockedView(){const blocked=state.accessStatus==='blocked';
  <button class="ghost" onclick="logout()">خروج</button></p>
  <p>الإصدار ${APP_CONFIG.version}</p></div></main>`}
 
-function dash(){
+function dash(){if(!mgr())return stockView();
  const d=day(),a=L.analyze(state.products,d.stock),alerts=refreshAlerts();
  const sales=d.sales||{};
  let trend='';if(mgr()){const keys=Object.keys(state.days).sort().slice(-7);
@@ -231,21 +231,21 @@ window.shareDailyReport=async()=>{const t=dailyReportText();
  location.href='https://wa.me/?text='+encodeURIComponent(t)};
 function stockView(){
  const d=day();const list=state.products.filter(p=>p.active&&(state.cat==='الكل'||p.category===state.cat));
- return `<div class="card"><h2>جرد اليوم ${state.date}</h2><p>الفريق يدخل الأرقام بس. المفروض والفرق والحالة بيتحسبوا لوحدهم.</p>
+ return `${updateBannerHtml()}<div class="card"><h2>${mgr()?'جرد اليوم':'الجرد والطلبية'} ${state.date}</h2>${mgr()?'<p>الفريق يدخل الأرقام بس. المفروض والفرق والحالة بيتحسبوا لوحدهم.</p>':`<label>التاريخ</label><input type="date" value="${state.date}" onchange="changeDate(this.value)"><p>دخل الطلبية والجرد الفعلي بس.</p>`}
  <div class="chips">${['الكل',...L.CATEGORIES].map(c=>`<button class="${state.cat===c?'':'ghost'}" onclick="state.cat='${c}';save();render()">${c}</button>`).join('')}</div>
- <div style="overflow-x:auto"><table><tr><th>المنتج</th><th>أول اليوم</th><th>طلبية</th><th>ويست</th><th>مستهلك</th><th>المفروض</th><th>جرد فعلي</th><th>الفرق</th><th>الحالة</th></tr>
+ <div style="overflow-x:auto"><table><tr><th>المنتج</th><th>أول اليوم</th><th>طلبية</th><th>ويست</th><th>مستهلك</th>${mgr()?'<th>المفروض</th>':''}<th>جرد فعلي</th>${mgr()?'<th>الفرق</th><th>الحالة</th>':''}</tr>
  ${list.map(p=>{const r=d.stock[p.id]||{};const df=L.diff(r),st=L.status(r);
   const inp=f=>`<input type="number" inputmode="decimal" value="${r[f]??''}" onchange="setStock(${p.id},'${f}',this.value)">`;
   return`<tr><td>${esc(p.name)}<br><small>${p.category} · ${p.unit}</small></td><td>${inp('opening')}</td><td>${inp('incoming')}</td>
-  <td>${inp('waste')}</td><td>${inp('consumed')}</td><td>${L.expected(r)}</td><td>${inp('counted')}</td>
-  <td>${df??''}</td><td class="${st==='عجز'?'red':st==='زيادة'?'blue':'green'}">${st}</td></tr>`}).join('')}
+  <td>${inp('waste')}</td><td>${inp('consumed')}</td>${mgr()?`<td>${L.expected(r)}</td>`:''}<td>${inp('counted')}</td>
+  ${mgr()?`<td>${df??''}</td><td class="${st==='عجز'?'red':st==='زيادة'?'blue':'green'}">${st}</td>`:''}</tr>`}).join('')}
  </table></div></div>`;
 }
 window.setStock=(id,f,v)=>{const d=day(),date=state.date;d.stock[id]=d.stock[id]||{};d.stock[id][f]=v;save();const row={...d.stock[id]};cloudPush('stock:'+date+':'+id,()=>Cloud.saveStock(date,id,row,state.profileId),{kind:'stock',date,id,row});
  const p=state.products.find(x=>x.id===id);const df=L.diff(d.stock[id]);
  if(mgr()&&df!==null&&df<0)Notify.now('عجز: '+p.name,'العجز '+Math.abs(df)+' '+p.unit);
  render()};
-function salesView(){const s=day().sales;const f=(k,l)=>`<label>${l}</label><input type="number" value="${s[k]??''}" onchange="setSales('${k}',this.value)">`;
+function salesView(){if(!mgr())return stockView();const s=day().sales;const f=(k,l)=>`<label>${l}</label><input type="number" value="${s[k]??''}" onchange="setSales('${k}',this.value)">`;
  return`<div class="card"><h2>مبيعات ${state.date}</h2>${f('net','Net sales')}${f('takeaway','Take away')}
  ${f('dinein','Dine in')}${f('delivery','Delivery')}${f('transactions','Total Transaction')}
  ${f('sushiPop','Sushi pop')}${f('sushiBurger','Sushi burger')}${f('appOrders','App orders')}</div>`}
@@ -261,7 +261,7 @@ function attendanceView(){if(!mgr())return`<div class="card">الحضور وال
   <input type="time" value="${a.out||''}" onchange="setAtt('${key}','out',this.value)"></div></div>`}).join('')||'<p>ضيف موظفين من الإعدادات.</p>'}
  </div>`}
 window.setAtt=(key,f,v)=>{const d=day(),date=state.date;d.attendance[key]=d.attendance[key]||{};d.attendance[key][f]=v;save();render();const a={...d.attendance[key]};if(isCloudUser()&&/^\d+$/.test(key))cloudPush('att:'+date+':'+key,()=>Cloud.saveAttendance(date,+key,a),{kind:'att',date,id:+key,a})};
-function alertsView(){const a=refreshAlerts();
+function alertsView(){if(!mgr())return stockView();const a=refreshAlerts();
  return`<div class="card"><h2>مركز التنبيهات</h2>
  <p><button onclick="Notify.permission().then(()=>Notify.scheduleDaily(state.role)).then(()=>alert('اتظبطت التذكيرات اليومية'))">تفعيل التذكيرات اليومية</button></p>
  ${a.map(x=>`<div class="card alert"><b>${esc(x.title)}</b><br>${esc(x.body)}</div>`).join('')||'<p class="green">مفيش تنبيهات. اليوم متسجل.</p>'}
@@ -341,9 +341,9 @@ function render(){
  if(!state.role)return loginView();
  if(!L.canAccess({status:state.accessStatus||'approved'})){$('#app').innerHTML=accessBlockedView();return}
  const alerts=refreshAlerts();
- const tabs=[['dash',mgr()?'الداشبورد':'اليوم'],['stock','الجرد'],['sales','المبيعات'],
-   ...(mgr()?[['att','الحضور'],['access','إدارة الدخول']]:[]),['alerts','التنبيهات'+(alerts.length?' ('+alerts.length+')':'')],
-   ...(mgr()?[['settings','الإعدادات']]:[])];
+ if(!L.allowedTabs(state.role).includes(state.tab))state.tab=mgr()?'dash':'stock';
+ const tabs=mgr()?[['dash','الداشبورد'],['stock','الجرد'],['sales','المبيعات'],['att','الحضور'],['access','إدارة الدخول'],['alerts','التنبيهات'+(alerts.length?' ('+alerts.length+')':'')],['settings','الإعدادات']]
+   :[['stock','الجرد والطلبية']];
  const views={dash,stock:stockView,sales:salesView,att:attendanceView,access:accessView,alerts:alertsView,settings:settingsView};
  $('#app').innerHTML=`<header><h1>سيستم مظبوط</h1><small>${esc(state.name)} · ${mgr()?'مدير':'فريق'} · ${state.date}</small>${saveStatusHtml()}
  <div class="header-actions">${themeButtonHtml()}${updateButtonHtml()}<button class="ghost" onclick="logout()">خروج</button></div></header>

@@ -164,8 +164,9 @@
        ' · تأخير '+att.filter(x=>x.status==='تأخير').length);}
    return lines.join('\n');
  }
+ function allowedTabs(role){return role==='manager'?['dash','stock','sales','att','access','alerts','settings']:['stock']}
  function canAccess(profile){return !!profile&&profile.status==='approved'}
  function accessLabel(status){return {pending:'بانتظار موافقة المدير',approved:'مسموح',blocked:'محظور'}[status]||'بانتظار موافقة المدير'}
- const api={CATEGORIES,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,canAccess,accessLabel,normalizeEmail,isValidEmail,cairoDateKey,cairoToday,addDaysKey,applyCloudStock,applyCloudAttendance,createSaveQueue,createOutbox,dailyReport};
+ const api={CATEGORIES,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,allowedTabs,canAccess,accessLabel,normalizeEmail,isValidEmail,cairoDateKey,cairoToday,addDaysKey,applyCloudStock,applyCloudAttendance,createSaveQueue,createOutbox,dailyReport};
  if(typeof module!=='undefined')module.exports=api; g.BranchLogic=api;
 })(typeof window!=='undefined'?window:globalThis);
