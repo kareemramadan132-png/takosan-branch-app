@@ -72,11 +72,31 @@ window.demoLogin=async r=>{localStorage.removeItem('sb_token');localStorage.remo
 async function applyProfile(p){state.role=p.role||'team';state.name=p.full_name||p.email||'';
  state.profileId=p.id||null;state.accessStatus=p.status||'pending';save();
  if(L.canAccess(p)){await Notify.permission();await Notify.scheduleDaily(state.role)}}
+const isCloudUser=()=>Cloud.on&&!!Cloud.token()&&state.profileId&&!String(state.profileId).startsWith('demo-');
+let syncTimer=null;
+function cloudPush(fn){if(!isCloudUser()||!L.canAccess({status:state.accessStatus}))return;
+ clearTimeout(syncTimer);syncTimer=setTimeout(()=>{fn().catch(e=>alert('متحفظش على السحابة: '+e.message))},400)}
+async function syncFromCloud(){if(!isCloudUser()||!L.canAccess({status:state.accessStatus}))return;
+ try{const prods=await Cloud.loadProducts();
+  if(prods&&prods.length)state.products=prods.map(x=>({id:x.id,name:x.name,category:x.category,unit:x.unit,parLevel:x.par_level||0,active:x.active!==false}));
+  const d=day();
+  const stock=await Cloud.loadStock(state.date);
+  (stock||[]).forEach(r=>{d.stock[r.product_id]={opening:r.opening,incoming:r.incoming,waste:r.waste,consumed:r.consumed,counted:r.counted??''}});
+  const sales=await Cloud.loadSales(state.date);
+  if(sales)d.sales={net:sales.net??'',takeaway:sales.takeaway??'',dinein:sales.dine_in??'',delivery:sales.delivery??'',
+    transactions:sales.transactions??'',sushiPop:sales.sushi_pop??'',sushiBurger:sales.sushi_burger??'',appOrders:sales.app_orders??''};
+  if(mgr()){const emps=await Cloud.loadEmployees().catch(()=>null);
+   if(emps)state.employees=emps.filter(e=>e.active!==false);
+   const att=await Cloud.loadAttendance(state.date).catch(()=>[]);
+   (att||[]).forEach(a=>{d.attendance[a.employee_id]={status:a.status||'',in:(a.check_in||'').slice(0,5),out:(a.check_out||'').slice(0,5)}});}
+  save();render();
+ }catch(e){/* keep local data if offline */}}
+window.changeDate=async v=>{state.date=v;save();render();await syncFromCloud()};
 window.cloudLogin=async()=>{const raw=$('#em').value,em=L.normalizeEmail(raw);$('#em').value=em;const pw=$('#pw').value;
  if(!L.isValidEmail(em))return alert('اكتب إيميل صحيح. اللي كتبته: '+(raw.trim()||'(فاضي)')+'\nمثال: name@gmail.com');
  if(!pw)return alert('اكتب كلمة السر');
  try{await Cloud.login(em,pw);
- await applyProfile(await Cloud.profile());authMsg='';render();checkUpdate(false);
+ await applyProfile(await Cloud.profile());authMsg='';render();await syncFromCloud();checkUpdate(false);
  }catch(e){alert(e.message)}};
 window.cloudSignup=async()=>{const nm=$('#nm').value.trim(),raw=$('#em').value,em=L.normalizeEmail(raw);$('#em').value=em;const pw=$('#pw').value;
  if(!nm)return alert('اكتب اسمك');
@@ -84,14 +104,14 @@ window.cloudSignup=async()=>{const nm=$('#nm').value.trim(),raw=$('#em').value,e
  if(!pw||pw.length<6)return alert('كلمة السر 6 حروف أو أرقام على الأقل');
  try{const r=await Cloud.signup(nm,em,pw);
   if(r.session){ // دخل على طول: البروفايل pending -> شاشة انتظار موافقة المدير
-    await applyProfile(await Cloud.profile());authMsg='';render();checkUpdate(false);}
+    await applyProfile(await Cloud.profile());authMsg='';render();await syncFromCloud();checkUpdate(false);}
   else{authMode='login';
     authMsg='الحساب اتعمل ✅ أكد إيميلك من الرسالة اللي وصلتك، وبعدين سجل دخول. هتفضل بانتظار موافقة المدير لحد ما يوافق.';
     render();}
  }catch(e){alert(e.message)}};
 // إعادة فحص الحالة (بعد موافقة/حظر المدير) + تسجيل آخر فتح وجهاز
 window.recheckAccess=async()=>{try{
-  if(Cloud.on&&Cloud.token())await applyProfile(await Cloud.profile());
+  if(Cloud.on&&Cloud.token()){await applyProfile(await Cloud.profile());await syncFromCloud()}
   else{const u=demoUsers().find(x=>x.id===state.profileId);if(u)state.accessStatus=u.status;save()}
   render()}catch(e){alert(e.message)}};
 window.logout=()=>{state.role=null;state.accessStatus=null;state.profileId=null;
@@ -114,7 +134,7 @@ function dash(){
      return`<tr><td>${k}</td><td>${dd.sales?.net||0}</td><td class="red">${aa.shortageItems}</td><td>${att}</td></tr>`}).join('')}
    </table></div>`}
  return `<div class="card"><h2>${mgr()?'داشبورد متابعة الفرع':'حالة اليوم'}</h2>
- <label>التاريخ</label><input type="date" value="${state.date}" onchange="state.date=this.value;save();render()">
+ <label>التاريخ</label><input type="date" value="${state.date}" onchange="changeDate(this.value)">
  <div class="grid">
  <div class="card">مبيعات اليوم<div class="big gold">${sales.net||0}</div></div>
  <div class="card">أصناف عجز<div class="big red">${a.shortageItems}</div></div>
@@ -141,25 +161,26 @@ function stockView(){
   <td>${df??''}</td><td class="${st==='عجز'?'red':st==='زيادة'?'blue':'green'}">${st}</td></tr>`}).join('')}
  </table></div></div>`;
 }
-window.setStock=(id,f,v)=>{const d=day();d.stock[id]=d.stock[id]||{};d.stock[id][f]=v;save();
+window.setStock=(id,f,v)=>{const d=day();d.stock[id]=d.stock[id]||{};d.stock[id][f]=v;save();cloudPush(()=>Cloud.saveStock(state.date,id,d.stock[id],state.profileId));
  const p=state.products.find(x=>x.id===id);const df=L.diff(d.stock[id]);
  if(mgr()&&df!==null&&df<0)Notify.now('عجز: '+p.name,'العجز '+Math.abs(df)+' '+p.unit);
  render()};
-function salesView(){const s=day().sales;const f=(k,l)=>`<label>${l}</label><input type="number" value="${s[k]??''}" onchange="day().sales.${k}=this.value;save()">`;
+function salesView(){const s=day().sales;const f=(k,l)=>`<label>${l}</label><input type="number" value="${s[k]??''}" onchange="setSales('${k}',this.value)">`;
  return`<div class="card"><h2>مبيعات ${state.date}</h2>${f('net','Net sales')}${f('takeaway','Take away')}
  ${f('dinein','Dine in')}${f('delivery','Delivery')}${f('transactions','Total Transaction')}
  ${f('sushiPop','Sushi pop')}${f('sushiBurger','Sushi burger')}${f('appOrders','App orders')}</div>`}
+window.setSales=(k,v)=>{day().sales[k]=v;save();cloudPush(()=>Cloud.saveSales(state.date,day().sales,state.profileId))};
 function attendanceView(){if(!mgr())return`<div class="card">الحضور والانصراف للمدير بس.</div>`;
  const d=day();
  return`<div class="card"><h2>حضور وانصراف ${state.date}</h2>
- ${state.employees.map((e,i)=>{const a=d.attendance[i]||{};
+ ${state.employees.map((e,i)=>{const key=e.id??i;const a=d.attendance[key]||{};
   return`<div class="card"><b>${esc(e.name)}</b> ${esc(e.role||'')}
-  <div class="grid"><select onchange="setAtt(${i},'status',this.value)">
+  <div class="grid"><select onchange="setAtt('${key}','status',this.value)">
   ${['','حاضر','غائب','إجازة','تأخير'].map(x=>`<option ${a.status===x?'selected':''}>${x}</option>`).join('')}</select>
-  <input type="time" value="${a.in||''}" onchange="setAtt(${i},'in',this.value)">
-  <input type="time" value="${a.out||''}" onchange="setAtt(${i},'out',this.value)"></div></div>`}).join('')||'<p>ضيف موظفين من الإعدادات.</p>'}
+  <input type="time" value="${a.in||''}" onchange="setAtt('${key}','in',this.value)">
+  <input type="time" value="${a.out||''}" onchange="setAtt('${key}','out',this.value)"></div></div>`}).join('')||'<p>ضيف موظفين من الإعدادات.</p>'}
  </div>`}
-window.setAtt=(i,f,v)=>{const d=day();d.attendance[i]=d.attendance[i]||{};d.attendance[i][f]=v;save();render()};
+window.setAtt=(key,f,v)=>{const d=day();d.attendance[key]=d.attendance[key]||{};d.attendance[key][f]=v;save();render();if(isCloudUser()&&/^\d+$/.test(key))cloudPush(()=>Cloud.saveAttendance(state.date,+key,d.attendance[key]))};
 function alertsView(){const a=refreshAlerts();
  return`<div class="card"><h2>مركز التنبيهات</h2>
  <p><button onclick="Notify.permission().then(()=>Notify.scheduleDaily(state.role)).then(()=>alert('اتظبطت التذكيرات اليومية'))">تفعيل التذكيرات اليومية</button></p>
@@ -188,7 +209,7 @@ window.setAccess=async(id,status)=>{try{
 function settingsView(){if(!mgr())return`<div class="card">الإعدادات للمدير بس.</div>`;
  return`<div class="card"><h2>الموظفين</h2>
  ${state.employees.map((e,i)=>`<p>${esc(e.name)} <button class="ghost" onclick="state.employees.splice(${i},1);save();render()">حذف</button></p>`).join('')}
- <label>اسم موظف</label><input id="emp"><p><button onclick="if(emp.value){state.employees.push({name:emp.value});save();render()}">إضافة موظف</button></p></div>
+ <label>اسم موظف</label><input id="emp"><p><button onclick="addEmployee()">إضافة موظف</button></p></div>
  <div class="card"><h2>المنتجات (${state.products.length})</h2>
  <label>اسم منتج</label><input id="pn"><label>الصنف</label><select id="pc">${L.CATEGORIES.map(c=>`<option>${c}</option>`).join('')}</select>
  <label>الوحدة</label><input id="pu" value="جرام">
@@ -197,8 +218,19 @@ function settingsView(){if(!mgr())return`<div class="card">الإعدادات ل
  <button class="ghost" onclick="toggleProduct(${p.id})">${p.active?'إيقاف':'تفعيل'}</button></p>`).join('')}</div>
  <div class="card"><h2>التطبيق</h2><p>الإصدار ${APP_CONFIG.version}</p>
  <button onclick="checkUpdate(true)">فحص التحديثات</button></div>`}
-window.addProduct=()=>{if(!pn.value)return;state.products.push({id:Date.now(),name:pn.value,category:pc.value,unit:pu.value||'جرام',parLevel:0,active:true});save();render()};
-window.toggleProduct=id=>{const p=state.products.find(x=>x.id===id);p.active=!p.active;save();render()};
+window.addEmployee=async()=>{if(!emp.value)return;try{
+   if(isCloudUser()){const e=await Cloud.addEmployee(emp.value);state.employees.push(e)}
+   else state.employees.push({name:emp.value});
+   save();render()}catch(e){alert(e.message)}};
+window.delEmployee=async i=>{const e=state.employees[i];try{
+   if(isCloudUser()&&e.id)await Cloud.deleteEmployee(e.id);
+   state.employees.splice(i,1);save();render()}catch(err){alert(err.message)}};
+window.addProduct=async()=>{if(!pn.value)return;const prod={name:pn.value,category:pc.value,unit:pu.value||'جرام'};
+   try{if(isCloudUser()){const c=await Cloud.addProduct(prod);state.products.push({id:c.id,name:c.name,category:c.category,unit:c.unit,parLevel:0,active:true})}
+   else state.products.push({id:Date.now(),...prod,parLevel:0,active:true});
+   save();render()}catch(e){alert(e.message)}};
+window.toggleProduct=async id=>{const p=state.products.find(x=>x.id===id);p.active=!p.active;save();render();
+   if(isCloudUser())try{await Cloud.setProductActive(id,p.active)}catch(e){alert(e.message)}};
 
 function render(){
  if(!state.role)return loginView();
@@ -217,4 +249,4 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.
 render();
 if(Cloud.on&&Cloud.token()&&state.role){Cloud.profile().then(async p=>{await applyProfile(p);
   if(mgr()&&L.canAccess(p))state.cloudUsers=await Cloud.listProfiles().catch(()=>state.cloudUsers);
-  save();render()}).catch(()=>{})}
+  save();render();await syncFromCloud()}).catch(()=>{})}

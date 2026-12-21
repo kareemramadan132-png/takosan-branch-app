@@ -33,7 +33,8 @@ window.Cloud={
      const m=(d.msg||d.message||d.error_description||'').toLowerCase();
      if(m.includes('already')||m.includes('registered'))throw new Error('الإيميل ده مسجل قبل كده، سجل دخول بيه');
      if(m.includes('password'))throw new Error('كلمة السر ضعيفة، خليها 6 حروف أو أرقام على الأقل');
-     if(m.includes('email'))throw new Error('اكتب إيميل صحيح');
+     if(m.includes('rate')||r.status===429)throw new Error('محاولات كتير في وقت قصير، استنى شوية وجرب تاني');
+     if(m.includes('email'))throw new Error('اكتب إيميل صحيح: '+email);
      throw new Error(d.msg||d.message||'مش قادر أنشئ الحساب دلوقتي، جرب تاني');
    }
    // إيميل مسجل قبل كده: Supabase بيرجع user من غير identities (حماية من كشف الحسابات)
@@ -79,4 +80,31 @@ window.Cloud={
      body:JSON.stringify(rows)});
    if(!r.ok)throw new Error(await r.text());return true;
  }
+
+ ,async loadProducts(){return this.get('products?select=id,name,category,unit,par_level,active&order=id')},
+ async loadStock(date){return this.get('stock_entries?select=product_id,opening,incoming,waste,consumed,counted&business_date=eq.'+date)},
+ async loadSales(date){const r=await this.get('sales_days?select=*&business_date=eq.'+date);return r[0]||null},
+ async saveStock(date,productId,row,uid){return this.upsert('stock_entries',[{business_date:date,product_id:productId,
+   opening:+row.opening||0,incoming:+row.incoming||0,waste:+row.waste||0,consumed:+row.consumed||0,
+   counted:(row.counted===''||row.counted==null)?null:+row.counted,entered_by:uid||null,updated_at:new Date().toISOString()}],'business_date,product_id')},
+ async saveSales(date,sales,uid){const n=v=>(v===''||v==null)?null:+v;
+   return this.upsert('sales_days',[{business_date:date,net:n(sales.net),takeaway:n(sales.takeaway),dine_in:n(sales.dinein),
+   delivery:n(sales.delivery),transactions:n(sales.transactions),sushi_pop:n(sales.sushiPop),sushi_burger:n(sales.sushiBurger),
+   app_orders:n(sales.appOrders),entered_by:uid||null,updated_at:new Date().toISOString()}],'business_date')},
+ async loadEmployees(){return this.get('employees?select=id,name,role,shift,active&order=id')},
+ async addEmployee(name){const r=await fetch(APP_CONFIG.supabaseUrl+'/rest/v1/employees',{method:'POST',
+   headers:this.headers({'Content-Type':'application/json',Prefer:'return=representation'}),body:JSON.stringify({name})});
+   if(!r.ok)throw new Error(await r.text());return (await r.json())[0]},
+ async deleteEmployee(id){const r=await fetch(APP_CONFIG.supabaseUrl+'/rest/v1/employees?id=eq.'+id,{method:'DELETE',headers:this.headers()});
+   if(!r.ok)throw new Error(await r.text());return true},
+ async loadAttendance(date){return this.get('attendance?select=employee_id,status,check_in,check_out&business_date=eq.'+date)},
+ async saveAttendance(date,employeeId,a){return this.upsert('attendance',[{business_date:date,employee_id:employeeId,
+   status:a.status||null,check_in:a.in||null,check_out:a.out||null}],'business_date,employee_id')},
+ async addProduct(prod){const r=await fetch(APP_CONFIG.supabaseUrl+'/rest/v1/products',{method:'POST',
+   headers:this.headers({'Content-Type':'application/json',Prefer:'return=representation'}),
+   body:JSON.stringify({name:prod.name,category:prod.category,unit:prod.unit})});
+   if(!r.ok)throw new Error(await r.text());return (await r.json())[0]},
+ async setProductActive(id,active){const r=await fetch(APP_CONFIG.supabaseUrl+'/rest/v1/products?id=eq.'+id,
+   {method:'PATCH',headers:this.headers({'Content-Type':'application/json'}),body:JSON.stringify({active})});
+   if(!r.ok)throw new Error(await r.text());return true}
 };
