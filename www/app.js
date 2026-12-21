@@ -205,12 +205,23 @@ function dash(){
  <div class="card">تنبيهات<div class="big">${alerts.length} ${alerts.length?'<span class="badge">!</span>':''}</div></div>
  ${mgr()?`<div class="card">طلبات دخول مستنية<div class="big gold">${(Cloud.on?(state.cloudUsers||[]):demoUsers()).filter(u=>u.status==='pending').length}</div></div>`:''}
  ${mgr()?`<div class="card">حاضر النهاردة<div class="big">${Object.values(d.attendance).filter(x=>x.status==='حاضر').length}/${state.employees.length}</div></div>`:''}
- </div></div>
+ </div>
+ <p><button onclick="shareDailyReport()">📋 تقرير اليوم للواتساب</button>
+ <button class="ghost" onclick="copyDailyReport()">نسخ التقرير</button></p></div>
  <div class="card"><h2>العجز والزيادة حسب الصنف (بالعدد بس)</h2><table>
  <tr><th>الصنف</th><th>عجز</th><th>زيادة</th><th>ويست</th></tr>
  ${L.CATEGORIES.map(c=>`<tr><td>${c}</td><td class="red">${a.byCat[c].shortageQty} (${a.byCat[c].shortageItems} صنف)</td>
  <td class="blue">${a.byCat[c].surplusQty}</td><td>${a.byCat[c].waste}</td></tr>`).join('')}</table></div>${trend}`;
 }
+function dailyReportText(){const d=day();
+ return L.dailyReport({date:state.date,products:state.products,stock:d.stock,sales:d.sales,
+   attendance:d.attendance,employeesTotal:state.employees.length,role:state.role})}
+window.copyDailyReport=async()=>{const t=dailyReportText();
+ try{await navigator.clipboard.writeText(t);alert('اتنسخ تقرير اليوم، الصقه في واتساب')}
+ catch(e){prompt('انسخ التقرير:',t)}};
+window.shareDailyReport=async()=>{const t=dailyReportText();
+ if(navigator.share){try{await navigator.share({text:t});return}catch(e){if(e&&e.name==='AbortError')return}}
+ location.href='https://wa.me/?text='+encodeURIComponent(t)};
 function stockView(){
  const d=day();const list=state.products.filter(p=>p.active&&(state.cat==='الكل'||p.category===state.cat));
  return `<div class="card"><h2>جرد اليوم ${state.date}</h2><p>الفريق يدخل الأرقام بس. المفروض والفرق والحالة بيتحسبوا لوحدهم.</p>

@@ -119,3 +119,16 @@ test('outbox persists unsent payloads and only clears the exact one sent',()=>{
  assert.equal(o2.removeIf('sales:2026-12-21',{kind:'sales',date:'2026-12-21',sales:{net:200}}),true);
  assert.equal(o2.has('sales:2026-12-21'),false);
 });
+test('daily whatsapp report: sales, quantity-only shortage/surplus/waste, attendance manager only',()=>{
+ const products=[{id:1,name:'طماطم',category:'خضار',unit:'كيلو'},{id:2,name:'فراخ',category:'بروتين',unit:'كيلو'}];
+ const stock={1:{opening:10,incoming:0,waste:2,consumed:3,counted:3},2:{opening:5,incoming:5,waste:0,consumed:4,counted:8}};
+ const base={date:'2026-12-21',products,stock,sales:{net:1000,takeaway:600,dinein:0,delivery:400,transactions:20,sushiPop:3,sushiBurger:1,appOrders:5},
+   attendance:{1:{status:'حاضر'},2:{status:'غائب'}},employeesTotal:2};
+ const mgr=L.dailyReport({...base,role:'manager'});
+ assert.ok(mgr.includes('Net sales: 1000'));assert.ok(mgr.includes('App orders: 5'));
+ assert.ok(mgr.includes('- طماطم: 2 كيلو')); // عجز 2 وويست 2 بالكمية
+ assert.ok(mgr.includes('- فراخ: 2 كيلو')); // زيادة 2
+ assert.ok(mgr.includes('الحضور: 1/2'));
+ const team=L.dailyReport({...base,role:'team'});
+ assert.equal(team.includes('الحضور'),false);
+});

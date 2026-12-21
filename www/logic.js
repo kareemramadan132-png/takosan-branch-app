@@ -133,8 +133,39 @@
      all(){return Object.assign({},map)}
    };
  }
+ // تقرير يومي جاهز للواتساب: مبيعات + عجز/زيادة/ويست بالعدد والكمية بس
+ // (من غير فلوس للعجز). عدد الحضور للمدير بس.
+ function fmtNum(v){const x=n(v);return Number.isInteger(x)?String(x):String(Math.round(x*100)/100)}
+ function dailyReport(opts){
+   const{date,products,stock,sales,attendance,employeesTotal,role}=opts||{};
+   const s=sales||{},a=analyze(products||[],stock||{});
+   const lines=['سيستم مظبوط - تقرير يوم '+date,'*_**_**_**_*',
+     'Net sales: '+fmtNum(s.net),'Take away: '+fmtNum(s.takeaway),
+     'Dine in: '+fmtNum(s.dinein),'Delivery: '+fmtNum(s.delivery),
+     'Total Transaction: '+fmtNum(s.transactions),'*_**_**_**_*',
+     'Sushi pop: '+fmtNum(s.sushiPop),'Sushi burger: '+fmtNum(s.sushiBurger),
+     '*_**_**_**_*','App orders: '+fmtNum(s.appOrders),'*_**_**_**_*'];
+   const items=kind=>(products||[]).filter(p=>{const d=diff((stock||{})[p.id]||{});
+     return kind==='shortage'?d!==null&&d<0:kind==='surplus'?d!==null&&d>0:n(((stock||{})[p.id]||{}).waste)>0})
+     .map(p=>{const r=(stock||{})[p.id]||{};const q=kind==='waste'?n(r.waste):Math.abs(diff(r));
+       return '- '+p.name+': '+fmtNum(q)+' '+p.unit});
+   const section=(title,list)=>{lines.push(title+' ('+list.length+' صنف)');
+     lines.push(...(list.length?list:['- مفيش']))};
+   section('العجز',items('shortage'));
+   section('الزيادة',items('surplus'));
+   section('الويست',items('waste'));
+   lines.push('*_**_**_**_*',
+     'ملخص: عجز '+a.shortageItems+' صنف · زيادة '+a.surplusItems+' صنف · مظبوط '+a.okItems+' صنف');
+   if(role==='manager'){
+     const att=Object.values(attendance||{});
+     lines.push('الحضور: '+att.filter(x=>x.status==='حاضر').length+'/'+(employeesTotal||0)+
+       ' · غائب '+att.filter(x=>x.status==='غائب').length+
+       ' · إجازة '+att.filter(x=>x.status==='إجازة').length+
+       ' · تأخير '+att.filter(x=>x.status==='تأخير').length);}
+   return lines.join('\n');
+ }
  function canAccess(profile){return !!profile&&profile.status==='approved'}
  function accessLabel(status){return {pending:'بانتظار موافقة المدير',approved:'مسموح',blocked:'محظور'}[status]||'بانتظار موافقة المدير'}
- const api={CATEGORIES,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,canAccess,accessLabel,normalizeEmail,isValidEmail,cairoDateKey,cairoToday,addDaysKey,applyCloudStock,applyCloudAttendance,createSaveQueue,createOutbox};
+ const api={CATEGORIES,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,canAccess,accessLabel,normalizeEmail,isValidEmail,cairoDateKey,cairoToday,addDaysKey,applyCloudStock,applyCloudAttendance,createSaveQueue,createOutbox,dailyReport};
  if(typeof module!=='undefined')module.exports=api; g.BranchLogic=api;
 })(typeof window!=='undefined'?window:globalThis);
