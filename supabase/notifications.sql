@@ -1,5 +1,24 @@
 -- تنبيهات مجدولة (اختياري): فعّل pg_cron + Edge Function للإرسال FCM
 -- 1) جدول تنبيهات يوم ناقص + عجز يتعمل بـ function دي وتتنده من cron 22:30 و09:00
+-- View تحليل العجز/الزيادة بالعدد بس (من غير فلوس)
+-- security_invoker: RLS على الجداول الأصلية يفضل شغال على اللي بيقرأ الـ view
+create or replace view public.stock_analysis
+with (security_invoker = true) as
+select s.business_date, s.product_id, p.category, p.name, p.unit,
+  coalesce(s.opening,0) as opening, coalesce(s.incoming,0) as incoming,
+  coalesce(s.waste,0) as waste, coalesce(s.consumed,0) as consumed,
+  (coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.waste,0)-coalesce(s.consumed,0)) as expected,
+  s.counted,
+  case when s.counted is null then null
+       else s.counted-(coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.waste,0)-coalesce(s.consumed,0)) end as diff,
+  case when s.counted is null then ''
+       when s.counted-(coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.waste,0)-coalesce(s.consumed,0))<0 then 'عجز'
+       when s.counted-(coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.waste,0)-coalesce(s.consumed,0))>0 then 'زيادة'
+       else 'مظبوط' end as status
+from public.stock_entries s join public.products p on p.id=s.product_id;
+revoke all on public.stock_analysis from anon;
+grant select on public.stock_analysis to authenticated;
+
 create or replace function public.generate_daily_alerts(d date default current_date)
 returns void language plpgsql security definer set search_path=public as $$
 begin

@@ -117,12 +117,21 @@ create policy alerts_read on public.alerts for select using(
 create policy alerts_manager_write on public.alerts for insert with check(public.is_manager());
 create policy alerts_update on public.alerts for update using(public.is_approved()) with check(public.is_approved());
 
--- View تحليل العجز/الزيادة بالعدد بس
-create or replace view public.stock_analysis as
-select s.business_date,p.category,p.name,p.unit,
-  (s.opening+s.incoming-s.waste-s.consumed) as expected, s.counted,
-  case when s.counted is null then null else s.counted-(s.opening+s.incoming-s.waste-s.consumed) end as diff,
-  case when s.counted is null then '' when s.counted-(s.opening+s.incoming-s.waste-s.consumed)<0 then 'عجز'
-       when s.counted-(s.opening+s.incoming-s.waste-s.consumed)>0 then 'زيادة' else 'مظبوط' end as status,
-  s.waste
+-- View تحليل العجز/الزيادة بالعدد بس (من غير فلوس)
+-- security_invoker: RLS على الجداول الأصلية يفضل شغال على اللي بيقرأ الـ view
+create or replace view public.stock_analysis
+with (security_invoker = true) as
+select s.business_date, s.product_id, p.category, p.name, p.unit,
+  coalesce(s.opening,0) as opening, coalesce(s.incoming,0) as incoming,
+  coalesce(s.waste,0) as waste, coalesce(s.consumed,0) as consumed,
+  (coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.waste,0)-coalesce(s.consumed,0)) as expected,
+  s.counted,
+  case when s.counted is null then null
+       else s.counted-(coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.waste,0)-coalesce(s.consumed,0)) end as diff,
+  case when s.counted is null then ''
+       when s.counted-(coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.waste,0)-coalesce(s.consumed,0))<0 then 'عجز'
+       when s.counted-(coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.waste,0)-coalesce(s.consumed,0))>0 then 'زيادة'
+       else 'مظبوط' end as status
 from public.stock_entries s join public.products p on p.id=s.product_id;
+revoke all on public.stock_analysis from anon;
+grant select on public.stock_analysis to authenticated;

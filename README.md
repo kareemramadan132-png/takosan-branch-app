@@ -29,7 +29,7 @@ npx serve dist   # أو افتح www/index.html
 
 ## ربط Supabase (السحابة)
 1. المشروع جاهز: `https://vgwbynqttikfkoomvwot.supabase.co` (Project URL + publishable key محطوطين في `www/config.js` و`.env.example`).
-2. SQL Editor: شغّل `supabase/schema.sql` ثم `supabase/migration_access_control.sql` ثم `supabase/seed.sql` ثم `supabase/notifications.sql`. (لو المشروع شغال أصلًا، شغّل `migration_access_control.sql` لوحده مرة واحدة.)
+2. SQL Editor: شغّل `supabase/schema.sql` ثم `supabase/migration_access_control.sql` ثم `supabase/seed.sql` ثم `supabase/notifications.sql` (فيه View `stock_analysis` اللي دالة التنبيهات محتاجاها). لو المشروع شغال أصلًا و`stock_analysis` مش موجودة، شغّل `supabase/migration_stock_analysis.sql` لوحده مرة واحدة وبعدين اختبر `select public.generate_daily_alerts(current_date);`.
 3. إنشاء الحسابات من التطبيق نفسه: كل واحد يدوس **إنشاء حساب جديد** (الاسم + الإيميل + كلمة السر) وبيبدأ pending. لو تأكيد الإيميل مفعّل في Supabase Auth، لازم يؤكد إيميله الأول وبعدين يسجل دخول.
 4. **أول مدير (bootstrap، مرة واحدة):** كريم ينشئ حسابه من التطبيق بإيميله `kareemramadan132@gmail.com`، وبعدين في Supabase SQL Editor يشغّل:
    ```sql
