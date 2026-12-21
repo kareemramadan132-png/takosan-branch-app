@@ -146,9 +146,11 @@ test('daily whatsapp report: sales, quantity-only shortage/surplus/waste, attend
  const team=L.dailyReport({...base,role:'team'});
  assert.equal(team.includes('الحضور'),false);
 });
-test('team sees only stock/order tab; manager unchanged',()=>{
+test('team stock only; supervisor majority without attendance/access/settings; manager full',()=>{
  assert.deepEqual(L.allowedTabs('team'),['stock']);
+ assert.deepEqual(L.allowedTabs('supervisor'),['dash','stock','sales','alerts']);
  assert.deepEqual(L.allowedTabs('manager'),['dash','stock','sales','att','access','alerts','settings']);
+ assert.equal(L.roleLabel('supervisor'),'مشرف فريق');
 });
 
 test('opening carries from previous day counted and overrides manual value',()=>{

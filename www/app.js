@@ -12,6 +12,7 @@ let state=JSON.parse(localStorage.getItem('branchApp')||'null')||{
 // محاكاة محلية لإدارة الدخول (وضع تجريبي من غير سحابة)
 function demoUsers(){if(!state.accessUsers)state.accessUsers=[
  {id:'demo-manager',full_name:'المدير',email:'manager@demo',role:'manager',status:'approved',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'},
+ {id:'demo-supervisor',full_name:'مشرف فريق',email:'supervisor@demo',role:'supervisor',status:'approved',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'},
  {id:'demo-team',full_name:'عضو فريق',email:'team@demo',role:'team',status:'approved',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'},
  {id:'demo-new',full_name:'مستخدم جديد',email:'new@demo',role:'team',status:'pending',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'}];
  return state.accessUsers}
@@ -27,13 +28,15 @@ function day(){return dayFor(state.date)}
 let manualDate=false;
 state.date=L.cairoToday();save();
 const mgr=()=>state.role==='manager';
+const sup=()=>state.role==='supervisor';
+const ops=()=>mgr()||sup(); // مشرف: داشبورد/جرد/مبيعات/تنبيهات، من غير حضور/إدارة دخول/إعدادات
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 function refreshAlerts(){
  const d=day();let a=[...L.missingChecks(d,state.role)];
- if(mgr())a=a.concat(L.shortageAlerts(state.products,d.stock));
- // أيام ناقصة سابقة (مدير)
- if(mgr()){const today=L.cairoToday();
+ if(ops())a=a.concat(L.shortageAlerts(state.products,d.stock));
+ // أيام ناقصة سابقة (مدير/مشرف)
+ if(ops()){const today=L.cairoToday();
    for(let i=1;i<=7;i++){const k=L.addDaysKey(today,-i);
      const dd=state.days[k];if(!dd||!Object.values(dd.stock||{}).some(r=>r.counted!==''&&r.counted!=null)||!dd.sales?.net)
        a.push({type:'missing_day',audience:'manager',title:'يوم ناقص تسجيل: '+k,body:'الجرد أو المبيعات مش مكتملين لليوم ده'});}}
@@ -87,9 +90,11 @@ function loginView(){
  <hr style="border-color:#3a3120">
  <p class="gold">معاينة تجريبية من غير حساب (بيانات محلية بس):</p>
  <div class="grid"><button class="ghost" onclick="demoLogin('manager')">تجربة المدير</button>
+ <button class="ghost" onclick="demoLogin('supervisor')">تجربة المشرف</button>
  <button class="ghost" onclick="demoLogin('team')">تجربة الفريق</button></div>`
  :`<p class="gold">وضع تجريبي محلي (Supabase لسه متصلش). اختر الدخول:</p>
  <div class="grid"><button onclick="demoLogin('manager')">دخول المدير</button>
+ <button class="ghost" onclick="demoLogin('supervisor')">دخول المشرف</button>
  <button class="ghost" onclick="demoLogin('team')">دخول الفريق</button>
  <button class="ghost" onclick="demoLogin('pending')">تجربة: بانتظار الموافقة</button>
  <button class="ghost" onclick="demoLogin('blocked')">تجربة: محظور</button></div>`}
@@ -99,8 +104,8 @@ window.demoLogin=async r=>{localStorage.removeItem('sb_token');localStorage.remo
  if(r==='pending'||r==='blocked'){state.role='team';state.name='مستخدم جديد';
    state.profileId='demo-new';state.accessStatus=r;
    const u=state.accessUsers.find(x=>x.id==='demo-new');u.status=r;u.last_seen_at=new Date().toISOString();}
- else{state.role=r;state.name=r==='manager'?'المدير':'الفريق';
-   state.profileId=r==='manager'?'demo-manager':'demo-team';state.accessStatus='approved';
+ else{state.role=r;state.name=L.roleLabel(r);
+   state.profileId='demo-'+r;state.accessStatus='approved';
    const u=state.accessUsers.find(x=>x.id===state.profileId);if(u)u.last_seen_at=new Date().toISOString();}
  save();await Notify.permission();
  if(L.canAccess({status:state.accessStatus}))await Notify.scheduleDaily(state.role);
@@ -215,16 +220,16 @@ function accessBlockedView(){const blocked=state.accessStatus==='blocked';
  <button class="ghost" onclick="logout()">خروج</button></p>
  <p>الإصدار ${APP_CONFIG.version}</p></div></main>`}
 
-function dash(){if(!mgr())return stockView();
+function dash(){if(!ops())return stockView();
  const d=day(),a=L.analyze(state.products,d.stock),alerts=refreshAlerts();
  const sales=d.sales||{};
- let trend='';if(mgr()){const keys=Object.keys(state.days).sort().slice(-7);
-   trend=`<div class="card"><h2>آخر 7 أيام</h2><table><tr><th>اليوم</th><th>مبيعات</th><th>أصناف عجز</th><th>حضور</th></tr>
+ let trend='';if(ops()){const keys=Object.keys(state.days).sort().slice(-7);
+   trend=`<div class="card"><h2>آخر 7 أيام</h2><table><tr><th>اليوم</th><th>مبيعات</th><th>أصناف عجز</th>${mgr()?'<th>حضور</th>':''}</tr>
    ${keys.map(k=>{const dd=state.days[k];const aa=L.analyze(state.products,dd.stock||{});
      const att=Object.values(dd.attendance||{}).filter(x=>x.status==='حاضر').length;
-     return`<tr><td>${k}</td><td>${dd.sales?.net||0}</td><td class="red">${aa.shortageItems}</td><td>${att}</td></tr>`}).join('')}
+     return`<tr><td>${k}</td><td>${dd.sales?.net||0}</td><td class="red">${aa.shortageItems}</td>${mgr()?`<td>${att}</td>`:''}</tr>`}).join('')}
    </table></div>`}
- return `${updateBannerHtml()}<div class="card"><h2>${mgr()?'داشبورد متابعة الفرع':'حالة اليوم'}</h2>
+ return `${updateBannerHtml()}<div class="card"><h2>داشبورد متابعة الفرع</h2>
  <label>التاريخ</label><input type="date" value="${state.date}" onchange="changeDate(this.value)">
  <div class="grid">
  <div class="card">مبيعات اليوم<div class="big gold">${sales.net||0}</div></div>
@@ -253,23 +258,23 @@ window.shareDailyReport=async()=>{const t=dailyReportText();
  location.href='https://wa.me/?text='+encodeURIComponent(t)};
 function stockView(){
  const d=day();const list=state.products.filter(p=>p.active&&(state.cat==='الكل'||p.category===state.cat));
- return `${updateBannerHtml()}<div class="card"><h2>${mgr()?'جرد اليوم':'الجرد والطلبية'} ${state.date}</h2>${mgr()?'<p>الجرد اليومي بيترحل من جرد امبارح الفعلي ومقفول للتعديل على الكل. نواقص الطلبية هي اللي اتطلبت وماوصلتش وبتتخصم من العجز. المفروض والفرق والحالة بيتحسبوا لوحدهم.</p>':`<label>التاريخ</label><input type="date" value="${state.date}" onchange="changeDate(this.value)"><p>دخل الطلبية ونواقص الطلبية والجرد الفعلي بس. الجرد اليومي بيترحل من جرد امبارح الفعلي ومقفول.</p>`}
+ return `${updateBannerHtml()}<div class="card"><h2>${ops()?'جرد اليوم':'الجرد والطلبية'} ${state.date}</h2>${ops()?'<p>الجرد اليومي بيترحل من جرد امبارح الفعلي ومقفول للتعديل على الكل. نواقص الطلبية هي اللي اتطلبت وماوصلتش وبتتخصم من العجز. المفروض والفرق والحالة بيتحسبوا لوحدهم.</p>':`<label>التاريخ</label><input type="date" value="${state.date}" onchange="changeDate(this.value)"><p>دخل الطلبية ونواقص الطلبية والجرد الفعلي بس. الجرد اليومي بيترحل من جرد امبارح الفعلي ومقفول.</p>`}
  <div class="chips">${['الكل',...L.CATEGORIES].map(c=>`<button class="${state.cat===c?'':'ghost'}" onclick="state.cat='${c}';save();render()">${c}</button>`).join('')}</div>
- <div style="overflow-x:auto"><table><tr><th>المنتج</th><th>الجرد اليومي</th><th>طلبية</th><th>نواقص طلبية</th><th>ويست</th><th>المباع</th>${mgr()?'<th>المفروض</th>':''}<th>جرد فعلي</th>${mgr()?'<th>الفرق</th><th>الحالة</th>':''}</tr>
+ <div style="overflow-x:auto"><table><tr><th>المنتج</th><th>الجرد اليومي</th><th>طلبية</th><th>نواقص طلبية</th><th>ويست</th><th>المباع</th>${ops()?'<th>المفروض</th>':''}<th>جرد فعلي</th>${ops()?'<th>الفرق</th><th>الحالة</th>':''}</tr>
  ${list.map(p=>{const r=d.stock[p.id]||{};const df=L.diff(r),st=L.status(r);
   const inp=f=>`<input type="number" inputmode="decimal" value="${r[f]??''}" onchange="setStock(${p.id},'${f}',this.value)">`;
   const locked=`<input type="number" value="${r.opening??''}" readonly disabled title="بيترحل من جرد امبارح الفعلي ومقفول للتعديل" aria-label="الجرد اليومي مقفول">`;
   return`<tr><td>${esc(p.name)}<br><small>${p.category} · ${p.unit}</small></td><td>${locked}</td><td>${inp('incoming')}</td>
-  <td>${inp('orderShortage')}</td><td>${inp('waste')}</td><td>${inp('consumed')}</td>${mgr()?`<td>${L.expected(r)}</td>`:''}<td>${inp('counted')}</td>
-  ${mgr()?`<td>${df??''}</td><td class="${st==='عجز'?'red':st==='زيادة'?'blue':'green'}">${st}</td>`:''}</tr>`}).join('')}
+  <td>${inp('orderShortage')}</td><td>${inp('waste')}</td><td>${inp('consumed')}</td>${ops()?`<td>${L.expected(r)}</td>`:''}<td>${inp('counted')}</td>
+  ${ops()?`<td>${df??''}</td><td class="${st==='عجز'?'red':st==='زيادة'?'blue':'green'}">${st}</td>`:''}</tr>`}).join('')}
  </table></div></div>`;
 }
 window.setStock=(id,f,v)=>{if(f==='opening')return; // الجرد اليومي مقفول على الكل
  const d=day(),date=state.date;d.stock[id]=d.stock[id]||{};d.stock[id][f]=v;save();const row={...d.stock[id]};cloudPush('stock:'+date+':'+id,()=>Cloud.saveStock(date,id,row,state.profileId),{kind:'stock',date,id,row});
  const p=state.products.find(x=>x.id===id);const df=L.diff(d.stock[id]);
- if(mgr()&&df!==null&&df<0)Notify.now('عجز: '+p.name,'العجز '+Math.abs(df)+' '+p.unit);
+ if(ops()&&df!==null&&df<0)Notify.now('عجز: '+p.name,'العجز '+Math.abs(df)+' '+p.unit);
  render()};
-function salesView(){if(!mgr())return stockView();const s=day().sales;const f=(k,l)=>`<label>${l}</label><input type="number" value="${s[k]??''}" onchange="setSales('${k}',this.value)">`;
+function salesView(){if(!ops())return stockView();const s=day().sales;const f=(k,l)=>`<label>${l}</label><input type="number" value="${s[k]??''}" onchange="setSales('${k}',this.value)">`;
  return`<div class="card"><h2>مبيعات ${state.date}</h2>${f('net','Net sales')}${f('takeaway','Take away')}
  ${f('dinein','Dine in')}${f('delivery','Delivery')}${f('transactions','Total Transaction')}
  ${f('sushiPop','Sushi pop')}${f('sushiBurger','Sushi burger')}${f('appOrders','App orders')}</div>`}
@@ -285,7 +290,7 @@ function attendanceView(){if(!mgr())return`<div class="card">الحضور وال
   <input type="time" value="${a.out||''}" onchange="setAtt('${key}','out',this.value)"></div></div>`}).join('')||'<p>ضيف موظفين من الإعدادات.</p>'}
  </div>`}
 window.setAtt=(key,f,v)=>{const d=day(),date=state.date;d.attendance[key]=d.attendance[key]||{};d.attendance[key][f]=v;save();render();const a={...d.attendance[key]};if(isCloudUser()&&/^\d+$/.test(key))cloudPush('att:'+date+':'+key,()=>Cloud.saveAttendance(date,+key,a),{kind:'att',date,id:+key,a})};
-function alertsView(){if(!mgr())return stockView();const a=refreshAlerts();
+function alertsView(){if(!ops())return stockView();const a=refreshAlerts();
  return`<div class="card"><h2>مركز التنبيهات</h2>
  <p><button onclick="Notify.permission().then(()=>Notify.scheduleDaily(state.role)).then(()=>alert('اتظبطت التذكيرات اليومية'))">تفعيل التذكيرات اليومية</button></p>
  ${a.map(x=>`<div class="card alert"><b>${esc(x.title)}</b><br>${esc(x.body)}</div>`).join('')||'<p class="green">مفيش تنبيهات. اليوم متسجل.</p>'}
@@ -306,10 +311,11 @@ function accessView(){if(!mgr())return`<div class="card">إدارة الدخول
  <small id="inviteText">${esc(invite)}</small></div>
  ${users.map(u=>`<div class="card"><b>${esc(u.full_name||u.email||'مستخدم')}</b>
   <span class="badge" style="background:${u.status==='approved'?'#2e7d32':u.status==='blocked'?'#c0392b':'#8a6d1a'}">${L.accessLabel(u.status)}</span>
-  <br><small>${esc(u.email||'')} · ${u.role==='manager'?'مدير':'فريق'}<br>
+  <br><small>${esc(u.email||'')} · ${L.roleLabel(u.role)}<br>
   آخر فتح: ${fmtSeen(u.last_seen_at)}<br>الجهاز: ${esc(u.device_name||u.platform||'—')}${u.app_version?' · إصدار '+esc(u.app_version):''}</small>
   <p>${u.status!=='approved'?btn(u,'approved','موافقة / فك الحظر'):''}
   ${u.status!=='blocked'?btn(u,'blocked','حظر'):''}
+  ${u.id===state.profileId?'':`<button class="ghost" onclick="setRole('${u.id}','${u.role==='supervisor'?'team':'supervisor'}')">${u.role==='supervisor'?'رجوعه فريق':'خليه مشرف فريق'}</button>`}
   ${u.id===state.profileId?'':`<button class="ghost" onclick="removeUser('${u.id}','${esc(u.full_name||u.email||'')}')">حذف الشخص</button>`}</p></div>`).join('')||'<p>مفيش مستخدمين لسه. دوس تحديث القائمة.</p>'}
  </div>
  <div class="card"><h2>مين فتح التطبيق</h2>
@@ -329,6 +335,10 @@ window.loadAccessEvents=async()=>{try{state.accessEvents=await Cloud.listAccessE
 window.setAccess=async(id,status)=>{try{
   if(Cloud.on){await Cloud.setAccess(id,status);state.cloudUsers=await Cloud.listProfiles()}
   else{const u=demoUsers().find(x=>x.id===id);if(u)u.status=status}
+  save();render()}catch(e){if(e.code!=='session_expired')alert(e.message)}};
+window.setRole=async(id,role)=>{try{
+  if(Cloud.on){await Cloud.setRole(id,role);state.cloudUsers=await Cloud.listProfiles()}
+  else{const u=demoUsers().find(x=>x.id===id);if(u)u.role=role}
   save();render()}catch(e){if(e.code!=='session_expired')alert(e.message)}};
 window.removeUser=async(id,name)=>{if(!confirm('تحذف '+(name||'الشخص ده')+' خالص؟ هيقف دخوله فورًا، ولو فتح تاني هيظهر طلب جديد مستني موافقتك.'))return;
  try{
@@ -365,11 +375,12 @@ function render(){
  if(!state.role)return loginView();
  if(!L.canAccess({status:state.accessStatus||'approved'})){$('#app').innerHTML=accessBlockedView();return}
  const alerts=refreshAlerts();
- if(!L.allowedTabs(state.role).includes(state.tab))state.tab=mgr()?'dash':'stock';
+ if(!L.allowedTabs(state.role).includes(state.tab))state.tab=ops()?'dash':'stock';
  const tabs=mgr()?[['dash','الداشبورد'],['stock','الجرد'],['sales','المبيعات'],['att','الحضور'],['access','إدارة الدخول'],['alerts','التنبيهات'+(alerts.length?' ('+alerts.length+')':'')],['settings','الإعدادات']]
+   :sup()?[['dash','الداشبورد'],['stock','الجرد'],['sales','المبيعات'],['alerts','التنبيهات'+(alerts.length?' ('+alerts.length+')':'')]]
    :[['stock','الجرد والطلبية']];
  const views={dash,stock:stockView,sales:salesView,att:attendanceView,access:accessView,alerts:alertsView,settings:settingsView};
- $('#app').innerHTML=`<header><h1>سيستم مظبوط</h1><small>${esc(state.name)} · ${mgr()?'مدير':'فريق'} · ${state.date}</small>${saveStatusHtml()}
+ $('#app').innerHTML=`<header><h1>سيستم مظبوط</h1><small>${esc(state.name)} · ${L.roleLabel(state.role)} · ${state.date}</small>${saveStatusHtml()}
  <div class="header-actions">${themeButtonHtml()}${updateButtonHtml()}<button class="ghost" onclick="logout()">خروج</button></div></header>
  <main>${(views[state.tab]||dash)()}</main>
  <nav>${tabs.map(([k,l])=>`<button class="${state.tab===k?'on':''}" onclick="state.tab='${k}';save();render()">${l}</button>`).join('')}</nav>`;

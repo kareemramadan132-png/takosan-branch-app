@@ -123,6 +123,12 @@ window.Cloud={
       body:JSON.stringify({status})}));
    return r.json();
  },
+ async setRole(id,role){ // مدير بس — RLS + trigger يرفضوا غير المدير
+   const r=await this.checked(await this.request('/rest/v1/profiles?id=eq.'+encodeURIComponent(id),
+     {method:'PATCH',headers:{'Content-Type':'application/json',Prefer:'return=representation'},
+      body:JSON.stringify({role})}));
+   return r.json();
+ },
  // إزالة شخص: حظر الأول (يقف دخوله فورًا) وبعدين حذف البروفايل.
  // لو فتح تاني هيظهر طلب جديد pending من غير أي بيانات لحد ما المدير يوافق.
  async removeUser(id){
