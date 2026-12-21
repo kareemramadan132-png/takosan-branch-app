@@ -42,7 +42,7 @@ function loginView(){
  <div class="grid"><button class="${signup?'ghost':''}" onclick="setAuthMode('login')">تسجيل الدخول</button>
  <button class="${signup?'':'ghost'}" onclick="setAuthMode('signup')">إنشاء حساب جديد</button></div>
  ${signup?`<label>الاسم</label><input id="nm" autocomplete="name" placeholder="اسمك">`:''}
- <label>الإيميل</label><input id="em" type="email" autocomplete="email" placeholder="name@email.com">
+ <label>الإيميل</label><input id="em" type="email" dir="ltr" style="text-align:left" autocomplete="email" autocapitalize="none" autocorrect="off" spellcheck="false" inputmode="email" placeholder="name@email.com">
  <label>كلمة السر</label><input id="pw" type="password" autocomplete="${signup?'new-password':'current-password'}">
  ${signup?`<p><small>الحساب الجديد بيبدأ بانتظار موافقة المدير، ومش هيشوف أي بيانات قبل الموافقة.</small></p>
  <p><button onclick="cloudSignup()">إنشاء حساب جديد</button></p>`
@@ -72,14 +72,15 @@ window.demoLogin=async r=>{localStorage.removeItem('sb_token');localStorage.remo
 async function applyProfile(p){state.role=p.role||'team';state.name=p.full_name||p.email||'';
  state.profileId=p.id||null;state.accessStatus=p.status||'pending';save();
  if(L.canAccess(p)){await Notify.permission();await Notify.scheduleDaily(state.role)}}
-window.cloudLogin=async()=>{const em=$('#em').value.trim(),pw=$('#pw').value;
- if(!em||!pw)return alert('اكتب الإيميل وكلمة السر');
+window.cloudLogin=async()=>{const raw=$('#em').value,em=L.normalizeEmail(raw);$('#em').value=em;const pw=$('#pw').value;
+ if(!L.isValidEmail(em))return alert('اكتب إيميل صحيح. اللي كتبته: '+(raw.trim()||'(فاضي)')+'\nمثال: name@gmail.com');
+ if(!pw)return alert('اكتب كلمة السر');
  try{await Cloud.login(em,pw);
  await applyProfile(await Cloud.profile());authMsg='';render();checkUpdate(false);
  }catch(e){alert(e.message)}};
-window.cloudSignup=async()=>{const nm=$('#nm').value.trim(),em=$('#em').value.trim(),pw=$('#pw').value;
+window.cloudSignup=async()=>{const nm=$('#nm').value.trim(),raw=$('#em').value,em=L.normalizeEmail(raw);$('#em').value=em;const pw=$('#pw').value;
  if(!nm)return alert('اكتب اسمك');
- if(!em||!em.includes('@'))return alert('اكتب إيميل صحيح');
+ if(!L.isValidEmail(em))return alert('اكتب إيميل صحيح. اللي كتبته: '+(raw.trim()||'(فاضي)')+'\nمثال: name@gmail.com');
  if(!pw||pw.length<6)return alert('كلمة السر 6 حروف أو أرقام على الأقل');
  try{const r=await Cloud.signup(nm,em,pw);
   if(r.session){ // دخل على طول: البروفايل pending -> شاشة انتظار موافقة المدير

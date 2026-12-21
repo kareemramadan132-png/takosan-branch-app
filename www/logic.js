@@ -28,8 +28,17 @@
  }
  function compareVersion(a,b){const pa=String(a).split('.').map(Number),pb=String(b).split('.').map(Number);
    for(let i=0;i<3;i++){if((pa[i]||0)<(pb[i]||0))return -1;if((pa[i]||0)>(pb[i]||0))return 1}return 0}
+ function normalizeEmail(v){
+   // Strip zero-width/RTL marks, Arabic-Indic spaces etc. keyboards may inject, all whitespace, lowercase.
+   return String(v??'')
+     .normalize('NFKC')
+     .replace(/[\u200B-\u200F\u202A-\u202E\u2060-\u2064\uFEFF\u00AD]/g,'')
+     .replace(/\s+/g,'')
+     .toLowerCase();
+ }
+ function isValidEmail(v){return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(normalizeEmail(v))}
  function canAccess(profile){return !!profile&&profile.status==='approved'}
  function accessLabel(status){return {pending:'بانتظار موافقة المدير',approved:'مسموح',blocked:'محظور'}[status]||'بانتظار موافقة المدير'}
- const api={CATEGORIES,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,canAccess,accessLabel};
+ const api={CATEGORIES,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,canAccess,accessLabel,normalizeEmail,isValidEmail};
  if(typeof module!=='undefined')module.exports=api; g.BranchLogic=api;
 })(typeof window!=='undefined'?window:globalThis);

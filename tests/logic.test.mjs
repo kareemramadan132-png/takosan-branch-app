@@ -18,3 +18,8 @@ test('access control: only approved can use app',()=>{
  assert.equal(L.canAccess({status:'blocked'}),false);
  assert.equal(L.canAccess(null),false);
  assert.equal(L.accessLabel('blocked'),'محظور');});
+test('email normalize strips RTL/zero-width/spaces and lowercases',()=>{
+ assert.equal(L.normalizeEmail(' \u200FKareemRamadan132@Gmail.com\u200B '),'kareemramadan132@gmail.com');
+ assert.equal(L.normalizeEmail('kareem ramadan132 @ gmail . com'),'kareemramadan132@gmail.com');
+ assert.equal(L.isValidEmail('\u202Akareemramadan132@gmail.com\u202C'),true);
+ assert.equal(L.isValidEmail('kareem@gmail'),false);});

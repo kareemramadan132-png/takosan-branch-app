@@ -13,7 +13,7 @@ window.Cloud={
    return {device_id:id,device_name:platform+' · '+(navigator.language||''),platform,
      user_agent:ua.slice(0,300),app_version:APP_CONFIG.version};
  },
- async login(email,password){
+ async login(email,password){email=window.BranchLogic?BranchLogic.normalizeEmail(email):String(email||'').trim().toLowerCase();
    const r=await fetch(APP_CONFIG.supabaseUrl+'/auth/v1/token?grant_type=password',{method:'POST',
      headers:{apikey:APP_CONFIG.supabaseAnonKey,'Content-Type':'application/json'},
      body:JSON.stringify({email,password})});
@@ -24,7 +24,7 @@ window.Cloud={
  },
  // إنشاء حساب جديد: بيبدأ pending لحد موافقة المدير.
  // لو تأكيد الإيميل مفعّل في Supabase، مفيش session لحد ما يؤكد من إيميله.
- async signup(name,email,password){
+ async signup(name,email,password){email=window.BranchLogic?BranchLogic.normalizeEmail(email):String(email||'').trim().toLowerCase();
    const r=await fetch(APP_CONFIG.supabaseUrl+'/auth/v1/signup',{method:'POST',
      headers:{apikey:APP_CONFIG.supabaseAnonKey,'Content-Type':'application/json'},
      body:JSON.stringify({email,password,data:{full_name:name}})});
