@@ -9,14 +9,14 @@ create or replace view public.stock_analysis
 with (security_invoker = true) as
 select s.business_date, s.product_id, p.category, p.name, p.unit,
   coalesce(s.opening,0) as opening, coalesce(s.incoming,0) as incoming,
-  coalesce(s.waste,0) as waste, coalesce(s.consumed,0) as consumed,
-  (coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.waste,0)-coalesce(s.consumed,0)) as expected,
+  coalesce(s.waste,0) as waste, coalesce(s.consumed,0) as consumed, coalesce(s.order_shortage,0) as order_shortage,
+  (coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.order_shortage,0)-coalesce(s.waste,0)-coalesce(s.consumed,0)) as expected,
   s.counted,
   case when s.counted is null then null
-       else s.counted-(coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.waste,0)-coalesce(s.consumed,0)) end as diff,
+       else s.counted-(coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.order_shortage,0)-coalesce(s.waste,0)-coalesce(s.consumed,0)) end as diff,
   case when s.counted is null then ''
-       when s.counted-(coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.waste,0)-coalesce(s.consumed,0))<0 then 'عجز'
-       when s.counted-(coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.waste,0)-coalesce(s.consumed,0))>0 then 'زيادة'
+       when s.counted-(coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.order_shortage,0)-coalesce(s.waste,0)-coalesce(s.consumed,0))<0 then 'عجز'
+       when s.counted-(coalesce(s.opening,0)+coalesce(s.incoming,0)-coalesce(s.order_shortage,0)-coalesce(s.waste,0)-coalesce(s.consumed,0))>0 then 'زيادة'
        else 'مظبوط' end as status
 from public.stock_entries s join public.products p on p.id=s.product_id;
 revoke all on public.stock_analysis from anon;

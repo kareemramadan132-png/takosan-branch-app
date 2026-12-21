@@ -2,17 +2,21 @@
 (function(g){
  const CATEGORIES=['خضار','بروتين','صوصات','دراي','باكينج','بار'];
  const n=v=>{const x=parseFloat(v);return isNaN(x)?0:x};
- function expected(r){return n(r.opening)+n(r.incoming)-n(r.waste)-n(r.consumed)}
+ // نواقص الطلبية = كمية اتطلبت وماوصلتش، فمش مطلوب تتبقى في الجرد.
+ // المفروض = الجرد اليومي + الطلبية - نواقص الطلبية - الويست - المباع.
+ // وبالتالي العجز الصافي = العجز قبل النواقص - نواقص الطلبية.
+ function orderShortage(r){return Math.max(0,n((r||{}).orderShortage))}
+ function expected(r){return n(r.opening)+n(r.incoming)-orderShortage(r)-n(r.waste)-n(r.consumed)}
  function diff(r){return r.counted===''||r.counted==null?null:n(r.counted)-expected(r)}
  function status(r){const d=diff(r);return d===null?'':d<0?'عجز':d>0?'زيادة':'مظبوط'}
  function analyze(products,stock){
-   const byCat={};let shortageItems=0,surplusItems=0,okItems=0,wasteTotal=0;
-   for(const c of CATEGORIES)byCat[c]={shortageItems:0,surplusItems:0,shortageQty:0,surplusQty:0,waste:0};
-   for(const p of products){const r=stock[p.id]||{};const d=diff(r);wasteTotal+=n(r.waste);byCat[p.category].waste+=n(r.waste);
+   const byCat={};let shortageItems=0,surplusItems=0,okItems=0,wasteTotal=0,orderShortageTotal=0;
+   for(const c of CATEGORIES)byCat[c]={shortageItems:0,surplusItems:0,shortageQty:0,surplusQty:0,waste:0,orderShortage:0};
+   for(const p of products){const r=stock[p.id]||{};const d=diff(r);wasteTotal+=n(r.waste);byCat[p.category].waste+=n(r.waste);orderShortageTotal+=orderShortage(r);byCat[p.category].orderShortage+=orderShortage(r);
      if(d===null)continue; if(d<0){shortageItems++;byCat[p.category].shortageItems++;byCat[p.category].shortageQty+=Math.abs(d)}
      else if(d>0){surplusItems++;byCat[p.category].surplusItems++;byCat[p.category].surplusQty+=d}
      else okItems++;}
-   return {shortageItems,surplusItems,okItems,wasteTotal,byCat};
+   return {shortageItems,surplusItems,okItems,wasteTotal,orderShortageTotal,byCat};
  }
  function missingChecks(day,role){
    const alerts=[];
@@ -57,7 +61,7 @@
  function applyCloudStock(stock,rows,pendingIds){
    const skip=pendingIds instanceof Set?pendingIds:new Set(pendingIds||[]);
    for(const r of rows||[]){if(skip.has(r.product_id)||skip.has(String(r.product_id)))continue;
-     stock[r.product_id]={opening:r.opening,incoming:r.incoming,waste:r.waste,consumed:r.consumed,counted:r.counted??''};}
+     const old=stock[r.product_id]||{};stock[r.product_id]={opening:r.opening,incoming:r.incoming,orderShortage:r.order_shortage??r.orderShortage??old.orderShortage??'',waste:r.waste,consumed:r.consumed,counted:r.counted??''};}
    return stock;
  }
  // الجرد اليومي (opening) بيترحل تلقائيًا من الجرد الفعلي (counted) لقفل
@@ -155,12 +159,13 @@
      'Sushi pop: '+fmtNum(s.sushiPop),'Sushi burger: '+fmtNum(s.sushiBurger),
      '*_**_**_**_*','App orders: '+fmtNum(s.appOrders),'*_**_**_**_*'];
    const items=kind=>(products||[]).filter(p=>{const d=diff((stock||{})[p.id]||{});
-     return kind==='shortage'?d!==null&&d<0:kind==='surplus'?d!==null&&d>0:n(((stock||{})[p.id]||{}).waste)>0})
-     .map(p=>{const r=(stock||{})[p.id]||{};const q=kind==='waste'?n(r.waste):Math.abs(diff(r));
+     return kind==='shortage'?d!==null&&d<0:kind==='surplus'?d!==null&&d>0:kind==='orderShortage'?orderShortage((stock||{})[p.id]||{})>0:n(((stock||{})[p.id]||{}).waste)>0})
+     .map(p=>{const r=(stock||{})[p.id]||{};const q=kind==='waste'?n(r.waste):kind==='orderShortage'?orderShortage(r):Math.abs(diff(r));
        return '- '+p.name+': '+fmtNum(q)+' '+p.unit});
    const section=(title,list)=>{lines.push(title+' ('+list.length+' صنف)');
      lines.push(...(list.length?list:['- مفيش']))};
-   section('العجز',items('shortage'));
+   section('نواقص الطلبية (اتخصمت من العجز)',items('orderShortage'));
+   section('العجز بعد خصم نواقص الطلبية',items('shortage'));
    section('الزيادة',items('surplus'));
    section('الويست',items('waste'));
    lines.push('*_**_**_**_*',
@@ -176,6 +181,6 @@
  function allowedTabs(role){return role==='manager'?['dash','stock','sales','att','access','alerts','settings']:['stock']}
  function canAccess(profile){return !!profile&&profile.status==='approved'}
  function accessLabel(status){return {pending:'بانتظار موافقة المدير',approved:'مسموح',blocked:'محظور'}[status]||'بانتظار موافقة المدير'}
- const api={CATEGORIES,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,allowedTabs,canAccess,accessLabel,normalizeEmail,isValidEmail,cairoDateKey,cairoToday,addDaysKey,applyCloudStock,carryOpening,applyCloudAttendance,createSaveQueue,createOutbox,dailyReport};
+ const api={CATEGORIES,orderShortage,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,allowedTabs,canAccess,accessLabel,normalizeEmail,isValidEmail,cairoDateKey,cairoToday,addDaysKey,applyCloudStock,carryOpening,applyCloudAttendance,createSaveQueue,createOutbox,dailyReport};
  if(typeof module!=='undefined')module.exports=api; g.BranchLogic=api;
 })(typeof window!=='undefined'?window:globalThis);

@@ -147,11 +147,15 @@ window.Cloud={
  }
 
  ,async loadProducts(){return this.get('products?select=id,name,category,unit,par_level,active&order=id')},
- async loadStock(date){return this.get('stock_entries?select=product_id,opening,incoming,waste,consumed,counted&business_date=eq.'+date)},
+ async loadStock(date){return this.get('stock_entries?select=*&business_date=eq.'+date)},
  async loadSales(date){const r=await this.get('sales_days?select=*&business_date=eq.'+date);return r[0]||null},
- async saveStock(date,productId,row,uid){return this.upsert('stock_entries',[{business_date:date,product_id:productId,
+ async saveStock(date,productId,row,uid){const base={business_date:date,product_id:productId,
    opening:+row.opening||0,incoming:+row.incoming||0,waste:+row.waste||0,consumed:+row.consumed||0,
-   counted:(row.counted===''||row.counted==null)?null:+row.counted,entered_by:uid||null,updated_at:new Date().toISOString()}],'business_date,product_id')},
+   counted:(row.counted===''||row.counted==null)?null:+row.counted,entered_by:uid||null,updated_at:new Date().toISOString()};
+   try{return await this.upsert('stock_entries',[{...base,order_shortage:Math.max(0,+row.orderShortage||0)}],'business_date,product_id')}
+   catch(e){ // قبل تشغيل migration_order_shortage.sql: احفظ باقي الجرد بدل ما الحفظ كله يقع
+     if(!/order_shortage|PGRST204/i.test(e.message||''))throw e;
+     return this.upsert('stock_entries',[base],'business_date,product_id')}},
  async saveSales(date,sales,uid){const n=v=>(v===''||v==null)?null:+v;
    return this.upsert('sales_days',[{business_date:date,net:n(sales.net),takeaway:n(sales.takeaway),dine_in:n(sales.dinein),
    delivery:n(sales.delivery),transactions:n(sales.transactions),sushi_pop:n(sales.sushiPop),sushi_burger:n(sales.sushiBurger),

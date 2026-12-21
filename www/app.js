@@ -253,14 +253,14 @@ window.shareDailyReport=async()=>{const t=dailyReportText();
  location.href='https://wa.me/?text='+encodeURIComponent(t)};
 function stockView(){
  const d=day();const list=state.products.filter(p=>p.active&&(state.cat==='الكل'||p.category===state.cat));
- return `${updateBannerHtml()}<div class="card"><h2>${mgr()?'جرد اليوم':'الجرد والطلبية'} ${state.date}</h2>${mgr()?'<p>الجرد اليومي بيترحل من جرد امبارح الفعلي ومقفول للتعديل على الكل. المفروض والفرق والحالة بيتحسبوا لوحدهم.</p>':`<label>التاريخ</label><input type="date" value="${state.date}" onchange="changeDate(this.value)"><p>دخل الطلبية والجرد الفعلي بس. الجرد اليومي بيترحل من جرد امبارح الفعلي ومقفول.</p>`}
+ return `${updateBannerHtml()}<div class="card"><h2>${mgr()?'جرد اليوم':'الجرد والطلبية'} ${state.date}</h2>${mgr()?'<p>الجرد اليومي بيترحل من جرد امبارح الفعلي ومقفول للتعديل على الكل. نواقص الطلبية هي اللي اتطلبت وماوصلتش وبتتخصم من العجز. المفروض والفرق والحالة بيتحسبوا لوحدهم.</p>':`<label>التاريخ</label><input type="date" value="${state.date}" onchange="changeDate(this.value)"><p>دخل الطلبية ونواقص الطلبية والجرد الفعلي بس. الجرد اليومي بيترحل من جرد امبارح الفعلي ومقفول.</p>`}
  <div class="chips">${['الكل',...L.CATEGORIES].map(c=>`<button class="${state.cat===c?'':'ghost'}" onclick="state.cat='${c}';save();render()">${c}</button>`).join('')}</div>
- <div style="overflow-x:auto"><table><tr><th>المنتج</th><th>الجرد اليومي</th><th>طلبية</th><th>ويست</th><th>المباع</th>${mgr()?'<th>المفروض</th>':''}<th>جرد فعلي</th>${mgr()?'<th>الفرق</th><th>الحالة</th>':''}</tr>
+ <div style="overflow-x:auto"><table><tr><th>المنتج</th><th>الجرد اليومي</th><th>طلبية</th><th>نواقص طلبية</th><th>ويست</th><th>المباع</th>${mgr()?'<th>المفروض</th>':''}<th>جرد فعلي</th>${mgr()?'<th>الفرق</th><th>الحالة</th>':''}</tr>
  ${list.map(p=>{const r=d.stock[p.id]||{};const df=L.diff(r),st=L.status(r);
   const inp=f=>`<input type="number" inputmode="decimal" value="${r[f]??''}" onchange="setStock(${p.id},'${f}',this.value)">`;
   const locked=`<input type="number" value="${r.opening??''}" readonly disabled title="بيترحل من جرد امبارح الفعلي ومقفول للتعديل" aria-label="الجرد اليومي مقفول">`;
   return`<tr><td>${esc(p.name)}<br><small>${p.category} · ${p.unit}</small></td><td>${locked}</td><td>${inp('incoming')}</td>
-  <td>${inp('waste')}</td><td>${inp('consumed')}</td>${mgr()?`<td>${L.expected(r)}</td>`:''}<td>${inp('counted')}</td>
+  <td>${inp('orderShortage')}</td><td>${inp('waste')}</td><td>${inp('consumed')}</td>${mgr()?`<td>${L.expected(r)}</td>`:''}<td>${inp('counted')}</td>
   ${mgr()?`<td>${df??''}</td><td class="${st==='عجز'?'red':st==='زيادة'?'blue':'green'}">${st}</td>`:''}</tr>`}).join('')}
  </table></div></div>`;
 }

@@ -129,3 +129,15 @@ test('write path (upsert) also refreshes and retries',async()=>{
  assert.equal(authOf(calls[2]),'Bearer new-token');
  assert.equal(JSON.parse(calls[2].options.body)[0].product_id,5);
 });
+
+test('saveStock sends order_shortage; falls back before migration',async()=>{
+ let body;
+ const ok=makeCloud((url,options)=>{body=JSON.parse(options.body);return resp(201,'')});
+ await ok.Cloud.saveStock('2026-12-21',5,{incoming:10,orderShortage:2,counted:8},'uid');
+ assert.equal(body[0].order_shortage,2);
+ let calls=0;const bodies=[];
+ const pre=makeCloud((url,options)=>{calls++;bodies.push(JSON.parse(options.body));
+   return calls===1?resp(400,{code:'PGRST204',message:"Could not find the 'order_shortage' column"}):resp(201,'')});
+ await pre.Cloud.saveStock('2026-12-21',5,{incoming:10,orderShortage:2,counted:8},'uid');
+ assert.equal(calls,2);assert.equal('order_shortage' in bodies[1][0],false);
+ assert.equal(bodies[1][0].counted,8);});

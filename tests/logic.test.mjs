@@ -3,6 +3,20 @@ import {createRequire} from 'module';const L=createRequire(import.meta.url)('../
 test('shortage quantity only',()=>{
  const r={opening:10,incoming:10,waste:1,consumed:5,counted:12};
  assert.equal(L.expected(r),14);assert.equal(L.diff(r),-2);assert.equal(L.status(r),'عجز');});
+test('order shortage (نواقص طلبية) is subtracted from total shortage',()=>{
+ // من غير نواقص: المفروض 14 والفعلي 12 = عجز 2
+ const base={opening:10,incoming:10,waste:1,consumed:5,counted:12};
+ assert.equal(L.diff(base),-2);
+ // نواقص طلبية 2 (اتطلبت وماوصلتش): المفروض 12 = الفعلي، العجز صفر
+ const r={...base,orderShortage:2};
+ assert.equal(L.expected(r),12);assert.equal(L.diff(r),0);assert.equal(L.status(r),'مظبوط');
+ // نواقص 1 بس: العجز الصافي 1 بدل 2
+ assert.equal(L.diff({...base,orderShortage:1}),-1);
+ // قيمة سالبة/فاضية بتتعامل كصفر
+ assert.equal(L.orderShortage({orderShortage:-3}),0);assert.equal(L.orderShortage({}),0);
+ const a=L.analyze([{id:1,category:'خضار'}],{1:r});
+ assert.equal(a.shortageItems,0);assert.equal(a.orderShortageTotal,2);
+ assert.equal(a.byCat['خضار'].orderShortage,2);});
 test('analyze by category',()=>{
  const a=L.analyze([{id:1,category:'خضار'}],{1:{opening:0,incoming:0,waste:0,consumed:0,counted:-3}});
  assert.equal(a.shortageItems,1);assert.equal(a.byCat['خضار'].shortageQty,3);});
