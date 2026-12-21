@@ -4,8 +4,22 @@ create extension if not exists pgcrypto;
 
 create table if not exists public.profiles(
   id uuid primary key references auth.users(id) on delete cascade,
-  full_name text, role text not null default 'team' check(role in ('manager','team')),
+  full_name text, email text,
+  role text not null default 'team' check(role in ('manager','team')),
+  -- إدارة الدخول: أي مستخدم جديد pending لحد موافقة المدير، وblocked ميقدرش يستخدم التطبيق
+  status text not null default 'pending' check(status in ('pending','approved','blocked')),
+  first_seen_at timestamptz default now(), last_seen_at timestamptz,
+  device_id text, device_name text, platform text, user_agent text, app_version text,
+  approved_at timestamptz, approved_by uuid references auth.users(id), blocked_at timestamptz,
   fcm_token text, created_at timestamptz default now());
+
+-- سجل فتح التطبيق (مين فتح وإمتى ومن أي جهاز) — المدير بس يقراه
+create table if not exists public.access_events(
+  id bigint generated always as identity primary key,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  email text, status_at_open text, device_id text, device_name text,
+  platform text, user_agent text, app_version text,
+  opened_at timestamptz not null default now());
 
 create table if not exists public.products(
   id bigint generated always as identity primary key,
@@ -44,9 +58,19 @@ create table if not exists public.alerts(
   type text, title text, body text, business_date date,
   is_read boolean default false, created_at timestamptz default now());
 
+create or replace function public.is_approved() returns boolean
+language sql stable security definer set search_path=public as
+$$ select exists(select 1 from public.profiles where id=auth.uid() and status='approved') $$;
+
 create or replace function public.is_manager() returns boolean
 language sql stable security definer set search_path=public as
-$$ select exists(select 1 from public.profiles where id=auth.uid() and role='manager') $$;
+$$ select exists(select 1 from public.profiles
+   where id=auth.uid() and role='manager' and status='approved') $$;
+
+-- بروفايل pending تلقائيًا مع كل حساب جديد + تسجيل فتح التطبيق/الجهاز/آخر ظهور
+-- (التفاصيل الكاملة والتريجرات في migration_access_control.sql — شغّله بعد الملف ده
+--  أو لو المشروع شغال أصلًا شغّله لوحده). أول مدير: عدّل صفه يدويًا
+--  role='manager', status='approved' من Table Editor.
 
 alter table public.profiles enable row level security;
 alter table public.products enable row level security;
@@ -55,13 +79,18 @@ alter table public.stock_entries enable row level security;
 alter table public.sales_days enable row level security;
 alter table public.attendance enable row level security;
 alter table public.alerts enable row level security;
+alter table public.access_events enable row level security;
 
 -- profiles: كل واحد يشوف نفسه، المدير يشوف الكل ويدير الأدوار
 create policy profiles_self on public.profiles for select using(id=auth.uid() or public.is_manager());
-create policy profiles_manager_write on public.profiles for all using(public.is_manager()) with check(public.is_manager());
+create policy profiles_manager_update on public.profiles for update using(public.is_manager()) with check(public.is_manager());
+create policy profiles_manager_insert on public.profiles for insert with check(public.is_manager());
+create policy profiles_manager_delete on public.profiles for delete using(public.is_manager());
+create policy access_events_manager_read on public.access_events for select
+  using(public.is_manager() or user_id=auth.uid());
 
 -- products: الكل يقرأ، المدير بس يعدل
-create policy products_read on public.products for select using(auth.role()='authenticated');
+create policy products_read on public.products for select using(public.is_approved());
 create policy products_manager on public.products for insert with check(public.is_manager());
 create policy products_manager_upd on public.products for update using(public.is_manager()) with check(public.is_manager());
 create policy products_manager_del on public.products for delete using(public.is_manager());
@@ -71,20 +100,22 @@ create policy employees_manager on public.employees for all using(public.is_mana
 create policy attendance_manager on public.attendance for all using(public.is_manager()) with check(public.is_manager());
 
 -- stock + sales: الفريق يدخل أرقام (insert/update)، المدير كل حاجة
-create policy stock_read on public.stock_entries for select using(auth.role()='authenticated');
-create policy stock_insert on public.stock_entries for insert with check(auth.role()='authenticated');
-create policy stock_update on public.stock_entries for update using(auth.role()='authenticated') with check(auth.role()='authenticated');
+create policy stock_read on public.stock_entries for select using(public.is_approved());
+create policy stock_insert on public.stock_entries for insert with check(public.is_approved());
+create policy stock_update on public.stock_entries for update using(public.is_approved()) with check(public.is_approved());
 create policy stock_delete_manager on public.stock_entries for delete using(public.is_manager());
-create policy sales_read on public.sales_days for select using(auth.role()='authenticated');
-create policy sales_insert on public.sales_days for insert with check(auth.role()='authenticated');
-create policy sales_update on public.sales_days for update using(auth.role()='authenticated') with check(auth.role()='authenticated');
+create policy sales_read on public.sales_days for select using(public.is_approved());
+create policy sales_insert on public.sales_days for insert with check(public.is_approved());
+create policy sales_update on public.sales_days for update using(public.is_approved()) with check(public.is_approved());
 create policy sales_delete_manager on public.sales_days for delete using(public.is_manager());
 
 -- alerts: حسب الجمهور
 create policy alerts_read on public.alerts for select using(
-  audience='both' or (audience='manager' and public.is_manager()) or (audience='team' and not public.is_manager()));
+  public.is_approved() and (audience='both'
+    or (audience='manager' and public.is_manager())
+    or (audience='team' and not public.is_manager())));
 create policy alerts_manager_write on public.alerts for insert with check(public.is_manager());
-create policy alerts_update on public.alerts for update using(auth.role()='authenticated') with check(auth.role()='authenticated');
+create policy alerts_update on public.alerts for update using(public.is_approved()) with check(public.is_approved());
 
 -- View تحليل العجز/الزيادة بالعدد بس
 create or replace view public.stock_analysis as

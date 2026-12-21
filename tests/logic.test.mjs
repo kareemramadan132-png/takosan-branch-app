@@ -12,3 +12,9 @@ test('missing day alerts: attendance manager only',()=>{
  assert.equal(team.some(x=>x.type==='missing_attendance'),false);
  assert.equal(mgr.some(x=>x.type==='missing_attendance'),true);});
 test('version compare',()=>{assert.equal(L.compareVersion('1.0.0','1.1.0'),-1);assert.equal(L.compareVersion('2.0.0','1.9.9'),1)});
+test('access control: only approved can use app',()=>{
+ assert.equal(L.canAccess({status:'approved'}),true);
+ assert.equal(L.canAccess({status:'pending'}),false);
+ assert.equal(L.canAccess({status:'blocked'}),false);
+ assert.equal(L.canAccess(null),false);
+ assert.equal(L.accessLabel('blocked'),'محظور');});

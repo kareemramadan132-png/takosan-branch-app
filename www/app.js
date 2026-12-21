@@ -1,6 +1,13 @@
 const L=window.BranchLogic,$=s=>document.querySelector(s);
 let state=JSON.parse(localStorage.getItem('branchApp')||'null')||{
- role:null,name:'',products:window.SEED_PRODUCTS,employees:[],days:{},alerts:[],date:new Date().toISOString().slice(0,10),cat:'الكل',tab:'dash'};
+ role:null,name:'',accessStatus:null,profileId:null,accessUsers:null,
+ products:window.SEED_PRODUCTS,employees:[],days:{},alerts:[],date:new Date().toISOString().slice(0,10),cat:'الكل',tab:'dash'};
+// محاكاة محلية لإدارة الدخول (وضع تجريبي من غير سحابة)
+function demoUsers(){if(!state.accessUsers)state.accessUsers=[
+ {id:'demo-manager',full_name:'المدير',email:'manager@demo',role:'manager',status:'approved',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'},
+ {id:'demo-team',full_name:'عضو فريق',email:'team@demo',role:'team',status:'approved',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'},
+ {id:'demo-new',full_name:'مستخدم جديد',email:'new@demo',role:'team',status:'pending',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'}];
+ return state.accessUsers}
 function save(){localStorage.setItem('branchApp',JSON.stringify(state))}
 function day(){if(!state.days[state.date])state.days[state.date]={stock:{},sales:{},attendance:{}};return state.days[state.date]}
 const mgr=()=>state.role==='manager';
@@ -31,16 +38,41 @@ function loginView(){
  <p><button onclick="cloudLogin()">تسجيل الدخول</button></p>`:
  `<p class="gold">وضع تجريبي محلي (Supabase لسه متصلش). اختر الدخول:</p>
  <div class="grid"><button onclick="demoLogin('manager')">دخول المدير</button>
- <button class="ghost" onclick="demoLogin('team')">دخول الفريق</button></div>`}
+ <button class="ghost" onclick="demoLogin('team')">دخول الفريق</button>
+ <button class="ghost" onclick="demoLogin('pending')">تجربة: بانتظار الموافقة</button>
+ <button class="ghost" onclick="demoLogin('blocked')">تجربة: محظور</button></div>`}
  <p>الإصدار ${APP_CONFIG.version} <button class="ghost" onclick="checkUpdate(true)">فحص التحديثات</button></p></div></main>`;
 }
-window.demoLogin=async r=>{state.role=r;state.name=r==='manager'?'المدير':'الفريق';save();
- await Notify.permission();await Notify.scheduleDaily(r);render();checkUpdate(false)};
+window.demoLogin=async r=>{demoUsers();
+ if(r==='pending'||r==='blocked'){state.role='team';state.name='مستخدم جديد';
+   state.profileId='demo-new';state.accessStatus=r;
+   const u=state.accessUsers.find(x=>x.id==='demo-new');u.status=r;u.last_seen_at=new Date().toISOString();}
+ else{state.role=r;state.name=r==='manager'?'المدير':'الفريق';
+   state.profileId=r==='manager'?'demo-manager':'demo-team';state.accessStatus='approved';
+   const u=state.accessUsers.find(x=>x.id===state.profileId);if(u)u.last_seen_at=new Date().toISOString();}
+ save();await Notify.permission();
+ if(L.canAccess({status:state.accessStatus}))await Notify.scheduleDaily(state.role);
+ render();checkUpdate(false)};
+async function applyProfile(p){state.role=p.role||'team';state.name=p.full_name||p.email||'';
+ state.profileId=p.id||null;state.accessStatus=p.status||'pending';save();
+ if(L.canAccess(p)){await Notify.permission();await Notify.scheduleDaily(state.role)}}
 window.cloudLogin=async()=>{try{await Cloud.login($('#em').value,$('#pw').value);
- const p=await Cloud.role();state.role=p.role;state.name=p.full_name||'';save();
- await Notify.permission();await Notify.scheduleDaily(state.role);render();checkUpdate(false);
+ await applyProfile(await Cloud.profile());render();checkUpdate(false);
  }catch(e){alert(e.message)}};
-window.logout=()=>{state.role=null;localStorage.removeItem('sb_token');save();render()};
+// إعادة فحص الحالة (بعد موافقة/حظر المدير) + تسجيل آخر فتح وجهاز
+window.recheckAccess=async()=>{try{
+  if(Cloud.on&&Cloud.token())await applyProfile(await Cloud.profile());
+  else{const u=demoUsers().find(x=>x.id===state.profileId);if(u)state.accessStatus=u.status;save()}
+  render()}catch(e){alert(e.message)}};
+window.logout=()=>{state.role=null;state.accessStatus=null;state.profileId=null;
+ localStorage.removeItem('sb_token');localStorage.removeItem('sb_refresh');save();render()};
+function accessBlockedView(){const blocked=state.accessStatus==='blocked';
+ return `<main><div class="card"><h1>${blocked?'الدخول محظور':'بانتظار موافقة المدير'}</h1>
+ <p>${blocked?'المدير وقف دخولك على التطبيق. كلمه لو ده غلط.'
+   :'حسابك اتسجل والمدير شايف إنك فتحت التطبيق. أول ما يوافق هتقدر تدخل على طول.'}</p>
+ <p><button onclick="recheckAccess()">فحص الحالة تاني</button>
+ <button class="ghost" onclick="logout()">خروج</button></p>
+ <p>الإصدار ${APP_CONFIG.version}</p></div></main>`}
 
 function dash(){
  const d=day(),a=L.analyze(state.products,d.stock),alerts=refreshAlerts();
@@ -59,6 +91,7 @@ function dash(){
  <div class="card">أصناف زيادة<div class="big blue">${a.surplusItems}</div></div>
  <div class="card">مظبوط<div class="big green">${a.okItems}</div></div>
  <div class="card">تنبيهات<div class="big">${alerts.length} ${alerts.length?'<span class="badge">!</span>':''}</div></div>
+ ${mgr()?`<div class="card">طلبات دخول مستنية<div class="big gold">${(Cloud.on?(state.cloudUsers||[]):demoUsers()).filter(u=>u.status==='pending').length}</div></div>`:''}
  ${mgr()?`<div class="card">حاضر النهاردة<div class="big">${Object.values(d.attendance).filter(x=>x.status==='حاضر').length}/${state.employees.length}</div></div>`:''}
  </div></div>
  <div class="card"><h2>العجز والزيادة حسب الصنف (بالعدد بس)</h2><table>
@@ -102,6 +135,26 @@ function alertsView(){const a=refreshAlerts();
  <p><button onclick="Notify.permission().then(()=>Notify.scheduleDaily(state.role)).then(()=>alert('اتظبطت التذكيرات اليومية'))">تفعيل التذكيرات اليومية</button></p>
  ${a.map(x=>`<div class="card alert"><b>${esc(x.title)}</b><br>${esc(x.body)}</div>`).join('')||'<p class="green">مفيش تنبيهات. اليوم متسجل.</p>'}
  </div>`}
+function fmtSeen(t){if(!t)return'لسه مفتحش';try{return new Date(t).toLocaleString('ar-EG')}catch(e){return t}}
+function accessView(){if(!mgr())return`<div class="card">إدارة الدخول للمدير بس.</div>`;
+ const users=Cloud.on?(state.cloudUsers||[]):demoUsers();
+ const btn=(u,st,label)=>u.id===state.profileId?'':`<button class="ghost" onclick="setAccess('${u.id}','${st}')">${label}</button>`;
+ return`<div class="card"><h2>إدارة الدخول — مين فتح التطبيق</h2>
+ <p>وافق على اللي يكمل، واحظر اللي مش عايزه يدخل. المحظور واللي لسه مستني الموافقة مش هيشوفوا أي بيانات.</p>
+ ${Cloud.on?'<p><button onclick="loadCloudUsers()">تحديث القائمة</button></p>':'<p class="gold">وضع تجريبي: دي محاكاة محلية.</p>'}
+ ${users.map(u=>`<div class="card"><b>${esc(u.full_name||u.email||'مستخدم')}</b>
+  <span class="badge" style="background:${u.status==='approved'?'#2e7d32':u.status==='blocked'?'#c0392b':'#8a6d1a'}">${L.accessLabel(u.status)}</span>
+  <br><small>${esc(u.email||'')} · ${u.role==='manager'?'مدير':'فريق'}<br>
+  آخر فتح: ${fmtSeen(u.last_seen_at)}<br>الجهاز: ${esc(u.device_name||u.platform||'—')}${u.app_version?' · إصدار '+esc(u.app_version):''}</small>
+  <p>${u.status!=='approved'?btn(u,'approved','موافقة / فك الحظر'):''}
+  ${u.status!=='blocked'?btn(u,'blocked','حظر'):''}</p></div>`).join('')||'<p>مفيش مستخدمين لسه. دوس تحديث القائمة.</p>'}
+ </div>`}
+window.loadCloudUsers=async()=>{try{state.cloudUsers=await Cloud.listProfiles();save();render()}
+ catch(e){alert(e.message)}};
+window.setAccess=async(id,status)=>{try{
+  if(Cloud.on){await Cloud.setAccess(id,status);state.cloudUsers=await Cloud.listProfiles()}
+  else{const u=demoUsers().find(x=>x.id===id);if(u)u.status=status}
+  save();render()}catch(e){alert(e.message)}};
 function settingsView(){if(!mgr())return`<div class="card">الإعدادات للمدير بس.</div>`;
  return`<div class="card"><h2>الموظفين</h2>
  ${state.employees.map((e,i)=>`<p>${esc(e.name)} <button class="ghost" onclick="state.employees.splice(${i},1);save();render()">حذف</button></p>`).join('')}
@@ -119,11 +172,12 @@ window.toggleProduct=id=>{const p=state.products.find(x=>x.id===id);p.active=!p.
 
 function render(){
  if(!state.role)return loginView();
+ if(!L.canAccess({status:state.accessStatus||'approved'})){$('#app').innerHTML=accessBlockedView();return}
  const alerts=refreshAlerts();
  const tabs=[['dash',mgr()?'الداشبورد':'اليوم'],['stock','الجرد'],['sales','المبيعات'],
-   ...(mgr()?[['att','الحضور']]:[]),['alerts','التنبيهات'+(alerts.length?' ('+alerts.length+')':'')],
+   ...(mgr()?[['att','الحضور'],['access','إدارة الدخول']]:[]),['alerts','التنبيهات'+(alerts.length?' ('+alerts.length+')':'')],
    ...(mgr()?[['settings','الإعدادات']]:[])];
- const views={dash,stock:stockView,sales:salesView,att:attendanceView,alerts:alertsView,settings:settingsView};
+ const views={dash,stock:stockView,sales:salesView,att:attendanceView,access:accessView,alerts:alertsView,settings:settingsView};
  $('#app').innerHTML=`<header><h1>سيستم إدارة الفرع</h1><small>${esc(state.name)} · ${mgr()?'مدير':'فريق'} · ${state.date}</small>
  <button class="ghost" style="float:left" onclick="logout()">خروج</button></header>
  <main>${(views[state.tab]||dash)()}</main>
@@ -131,3 +185,6 @@ function render(){
 }
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 render();
+if(Cloud.on&&Cloud.token()&&state.role){Cloud.profile().then(async p=>{await applyProfile(p);
+  if(mgr()&&L.canAccess(p))state.cloudUsers=await Cloud.listProfiles().catch(()=>state.cloudUsers);
+  save();render()}).catch(()=>{})}
