@@ -163,3 +163,17 @@ test('opening carries from previous day counted and overrides manual value',()=>
  L.carryOpening(cloud,[{product_id:1,counted:0},{product_id:2,counted:null}]);
  assert.equal(cloud[1].opening,0);assert.equal(cloud[2],undefined);
 });
+
+test('permissions field: only Kareem manager can change roles',()=>{
+ const kareem={email:'kareemramadan132@gmail.com',role:'manager',status:'approved'};
+ const tarek={email:'tarek@example.com',role:'manager',status:'approved'};
+ assert.equal(L.canChangePermissions(kareem),true);
+ assert.equal(L.canChangePermissions(tarek),false);
+ assert.equal(L.canChangePermissions({...kareem,role:'supervisor'}),false);
+ const users=[{id:'k',role:'manager',status:'approved'},{id:'t',role:'manager',status:'approved'},{id:'x',role:'team',status:'approved'}];
+ assert.equal(L.validateRoleChange({actor:kareem,currentUserId:'k',targetId:'x',newRole:'supervisor',users}).ok,true);
+ assert.equal(L.validateRoleChange({actor:tarek,currentUserId:'t',targetId:'x',newRole:'supervisor',users}).ok,false);
+ assert.equal(L.validateRoleChange({actor:kareem,currentUserId:'k',targetId:'k',newRole:'team',users}).ok,false);
+ assert.match(L.permissionsFor('manager'),/كل الصلاحيات/);
+ assert.match(L.permissionsFor('team'),/الجرد والطلبية بس/);
+});

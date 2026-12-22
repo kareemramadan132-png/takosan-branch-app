@@ -7,11 +7,11 @@ window.toggleTheme=()=>{applyTheme(document.documentElement.dataset.theme==='lig
 function themeButtonHtml(){const light=document.documentElement.dataset.theme==='light';
  return `<button class="ghost" onclick="toggleTheme()" aria-label="تبديل الوضع الفاتح والغامق">${light?'🌙 غامق':'☀️ فاتح'}</button>`}
 let state=JSON.parse(localStorage.getItem('branchApp')||'null')||{
- role:null,name:'',accessStatus:null,profileId:null,accessUsers:null,
+ role:null,name:'',email:'',accessStatus:null,profileId:null,accessUsers:null,
  products:window.SEED_PRODUCTS,employees:[],days:{},alerts:[],date:L.cairoToday(),cat:'الكل',tab:'dash'};
 // محاكاة محلية لإدارة الدخول (وضع تجريبي من غير سحابة)
 function demoUsers(){if(!state.accessUsers)state.accessUsers=[
- {id:'demo-manager',full_name:'المدير',email:'manager@demo',role:'manager',status:'approved',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'},
+ {id:'demo-manager',full_name:'المدير',email:'kareemramadan132@gmail.com',role:'manager',status:'approved',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'},
  {id:'demo-supervisor',full_name:'مشرف فريق',email:'supervisor@demo',role:'supervisor',status:'approved',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'},
  {id:'demo-team',full_name:'عضو فريق',email:'team@demo',role:'team',status:'approved',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'},
  {id:'demo-new',full_name:'مستخدم جديد',email:'new@demo',role:'team',status:'pending',last_seen_at:new Date().toISOString(),device_name:'Android · تجريبي',platform:'Android'}];
@@ -106,16 +106,16 @@ function loginView(){
  <p>الإصدار ${APP_CONFIG.version} <button class="ghost" onclick="checkUpdate(true)">فحص التحديثات</button> ${themeButtonHtml()}</p></div></main>`;
 }
 window.demoLogin=async r=>{localStorage.removeItem('sb_token');localStorage.removeItem('sb_refresh');demoUsers();
- if(r==='pending'||r==='blocked'){state.role='team';state.name='مستخدم جديد';
+ if(r==='pending'||r==='blocked'){state.role='team';state.name='مستخدم جديد';state.email='new@demo';
    state.profileId='demo-new';state.accessStatus=r;
    const u=state.accessUsers.find(x=>x.id==='demo-new');u.status=r;u.last_seen_at=new Date().toISOString();}
- else{state.role=r;state.name=L.roleLabel(r);
+ else{state.role=r;state.name=L.roleLabel(r);state.email=r==='manager'?L.OWNER_EMAIL:r+'@demo';
    state.profileId='demo-'+r;state.accessStatus='approved';
    const u=state.accessUsers.find(x=>x.id===state.profileId);if(u)u.last_seen_at=new Date().toISOString();}
  save();await Notify.permission();
  if(L.canAccess({status:state.accessStatus}))await Notify.scheduleDaily(state.role);
  render();checkUpdate(false)};
-async function applyProfile(p){state.role=p.role||'team';state.name=p.full_name||p.email||'';
+async function applyProfile(p){state.role=p.role||'team';state.name=p.full_name||p.email||'';state.email=p.email||'';
  state.profileId=p.id||null;state.accessStatus=p.status||'pending';save();
  if(L.canAccess(p)){await Notify.permission();await Notify.scheduleDaily(state.role)}}
 const isCloudUser=()=>Cloud.on&&!!Cloud.token()&&state.profileId&&!String(state.profileId).startsWith('demo-');
@@ -151,7 +151,7 @@ function restoreOutbox(){const all=outbox.all();
    const fn=taskForPayload(all[key]);if(fn)cloudPush(key,fn,all[key])}
  saveQueue.retryFailed()}
 // الجلسة انتهت والتجديد فشل: نرجع لشاشة الدخول برسالة واضحة.
-Cloud.onSessionExpired=()=>{state.role=null;state.accessStatus=null;state.profileId=null;
+Cloud.onSessionExpired=()=>{state.role=null;state.email='';state.accessStatus=null;state.profileId=null;
  authMode='login';authMsg='انتهت الجلسة، سجل دخول تاني عشان تكمل. تعديلاتك اللي لسه ما اتحفظتش محفوظة على الجهاز وهتتبعت بعد الدخول.';
  save();render()};
 async function syncFromCloud(){if(!isCloudUser()||!L.canAccess({status:state.accessStatus}))return;
@@ -215,7 +215,7 @@ window.recheckAccess=async()=>{try{
   if(Cloud.on&&Cloud.token()){await applyProfile(await Cloud.profile());restoreOutbox();await syncFromCloud()}
   else{const u=demoUsers().find(x=>x.id===state.profileId);if(u)state.accessStatus=u.status;save()}
   render()}catch(e){if(e.code!=='session_expired')alert(e.message)}};
-window.logout=()=>{state.role=null;state.accessStatus=null;state.profileId=null;
+window.logout=()=>{state.role=null;state.email='';state.accessStatus=null;state.profileId=null;
  localStorage.removeItem('sb_token');localStorage.removeItem('sb_refresh');save();render()};
 function accessBlockedView(){const blocked=state.accessStatus==='blocked';
  return `<main><div class="card"><h1>${blocked?'الدخول محظور':'بانتظار موافقة المدير'}</h1>
@@ -308,7 +308,7 @@ function accessView(){if(!mgr())return`<div class="card">إدارة الدخول
  const invite='حمّل تطبيق سيستم مظبوط من هنا: https://github.com/'+APP_CONFIG.githubRepo+
    '/releases/latest/download/app-debug.apk وبعدين افتحه ودوس «إنشاء حساب جديد» وسجل باسمك وإيميلك، وقولي عشان أوافق عليك.';
  return`<div class="card"><h2>إدارة الدخول — الناس</h2>
- <p>وافق على اللي يكمل، واحظر اللي مش عايزه يدخل، واحذف اللي مشي خالص. المحظور واللي لسه مستني الموافقة مش هيشوفوا أي بيانات.</p>
+ <p>وافق على اللي يكمل، واحظر اللي مش عايزه يدخل، واحذف اللي مشي خالص. ومن خانة «الصلاحيات» تحت كل شخص تقدر تخليه مدير بكل الصلاحيات، أو مشرف فريق بأغلبية الصلاحيات، أو فريق للجرد والطلبية بس. المحظور واللي لسه مستني الموافقة مش هيشوفوا أي بيانات.</p>
  ${Cloud.on?'<p><button onclick="loadCloudUsers()">تحديث القائمة</button></p>':'<p class="gold">وضع تجريبي: دي محاكاة محلية.</p>'}
  <div class="card"><h3>إضافة شخص جديد</h3>
  <p>ابعت له رسالة الدعوة دي، يسجل من التطبيق، وهيظهر هنا «بانتظار الموافقة» توافق عليه بزرار واحد:</p>
@@ -320,7 +320,11 @@ function accessView(){if(!mgr())return`<div class="card">إدارة الدخول
   آخر فتح: ${fmtSeen(u.last_seen_at)}<br>الجهاز: ${esc(u.device_name||u.platform||'—')}${u.app_version?' · إصدار '+esc(u.app_version):''}</small>
   <p>${u.status!=='approved'?btn(u,'approved','موافقة / فك الحظر'):''}
   ${u.status!=='blocked'?btn(u,'blocked','حظر'):''}
-  ${u.id===state.profileId?'':`<button class="ghost" onclick="setRole('${u.id}','${u.role==='supervisor'?'team':'supervisor'}')">${u.role==='supervisor'?'رجوعه فريق':'خليه مشرف فريق'}</button>`}
+  ${u.id===state.profileId?'<br><small>دي صلاحياتك انت — مينفعش تغيرها بنفسك.</small>':!L.canChangePermissions({email:state.email,role:state.role,status:state.accessStatus})?`<br><small>الصلاحيات: ${L.roleLabel(u.role)} — ${L.permissionsFor(u.role)}<br>تغيير الصلاحيات لكريم بس.</small>`:`<br><label>الصلاحيات</label>
+  <select id="role-${u.id}" onchange="document.getElementById('perm-${u.id}').textContent=BranchLogic.permissionsFor(this.value)">
+  ${L.ROLES.map(r=>`<option value="${r}"${u.role===r?' selected':''}>${L.roleLabel(r)}</option>`).join('')}</select>
+  <br><small id="perm-${u.id}">${L.permissionsFor(u.role)}</small>
+  <br><button onclick="saveRole('${u.id}')">حفظ الصلاحيات</button>`}
   ${u.id===state.profileId?'':`<button class="ghost" onclick="removeUser('${u.id}','${esc(u.full_name||u.email||'')}')">حذف الشخص</button>`}</p></div>`).join('')||'<p>مفيش مستخدمين لسه. دوس تحديث القائمة.</p>'}
  </div>
  <div class="card"><h2>مين فتح التطبيق</h2>
@@ -341,6 +345,14 @@ window.setAccess=async(id,status)=>{try{
   if(Cloud.on){await Cloud.setAccess(id,status);state.cloudUsers=await Cloud.listProfiles()}
   else{const u=demoUsers().find(x=>x.id===id);if(u)u.status=status}
   save();render()}catch(e){if(e.code!=='session_expired')alert(e.message)}};
+window.saveRole=async(id)=>{const sel=document.getElementById('role-'+id);if(!sel)return;
+ const users=Cloud.on?(state.cloudUsers||[]):demoUsers();
+ const check=L.validateRoleChange({actor:{email:state.email,role:state.role,status:state.accessStatus},currentUserId:state.profileId,targetId:id,newRole:sel.value,users});
+ if(!check.ok){alert(check.error);render();return}
+ const target=users.find(u=>u.id===id);
+ if(target&&target.role!==sel.value&&!confirm('تغير صلاحيات '+(target.full_name||target.email||'الشخص ده')+' من '+L.roleLabel(target.role)+' إلى '+L.roleLabel(sel.value)+'؟\n'+L.permissionsFor(sel.value))){render();return}
+ await window.setRole(id,sel.value);
+ if(target&&target.role!==sel.value)alert('اتحفظت الصلاحيات: بقى '+L.roleLabel(sel.value))};
 window.setRole=async(id,role)=>{try{
   if(Cloud.on){await Cloud.setRole(id,role);state.cloudUsers=await Cloud.listProfiles()}
   else{const u=demoUsers().find(x=>x.id===id);if(u)u.role=role}

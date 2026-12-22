@@ -180,8 +180,24 @@
  }
  function allowedTabs(role){return role==='manager'?['dash','stock','sales','att','access','alerts','settings']:role==='supervisor'?['dash','stock','sales','alerts']:['stock']}
  function roleLabel(role){return {manager:'مدير',supervisor:'مشرف فريق',team:'فريق'}[role]||'فريق'}
+ const ROLES=['manager','supervisor','team'];
+ const OWNER_EMAIL='kareemramadan132@gmail.com';
+ function canChangePermissions(actor){return !!actor&&actor.role==='manager'&&actor.status==='approved'&&String(actor.email||'').trim().toLowerCase()===OWNER_EMAIL}
+ function permissionsFor(role){return {
+  manager:'كل الصلاحيات: الداشبورد والجرد والمبيعات والحضور وإدارة الدخول والتنبيهات والإعدادات',
+  supervisor:'أغلبية الصلاحيات: الداشبورد والجرد الكامل والمبيعات والتنبيهات — من غير حضور ولا إدارة دخول ولا إعدادات',
+  team:'الجرد والطلبية بس: إدخال أرقام من غير داشبورد ولا عجز وزيادة ولا مبيعات ولا حضور'}[role]||''}
+ function validateRoleChange(opts){const{actor,currentUserId,targetId,newRole,users}=opts||{};
+  if(actor&&!canChangePermissions(actor))return{ok:false,error:'تغيير الصلاحيات لكريم بس'};
+  if(!ROLES.includes(newRole))return{ok:false,error:'صلاحية غير معروفة'};
+  if(targetId===currentUserId)return{ok:false,error:'مينفعش تغير صلاحياتك انت'};
+  const target=(users||[]).find(u=>u.id===targetId);
+  if(target&&target.role==='manager'&&target.status==='approved'&&newRole!=='manager'){
+   const managers=(users||[]).filter(u=>u.role==='manager'&&u.status==='approved');
+   if(managers.length<=1)return{ok:false,error:'لازم يفضل مدير واحد على الأقل'}}
+  return{ok:true}}
  function canAccess(profile){return !!profile&&profile.status==='approved'}
  function accessLabel(status){return {pending:'بانتظار موافقة المدير',approved:'مسموح',blocked:'محظور'}[status]||'بانتظار موافقة المدير'}
- const api={CATEGORIES,orderShortage,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,allowedTabs,roleLabel,canAccess,accessLabel,normalizeEmail,isValidEmail,cairoDateKey,cairoToday,addDaysKey,applyCloudStock,carryOpening,applyCloudAttendance,createSaveQueue,createOutbox,dailyReport};
+ const api={CATEGORIES,orderShortage,expected,diff,status,analyze,missingChecks,shortageAlerts,compareVersion,allowedTabs,roleLabel,ROLES,OWNER_EMAIL,canChangePermissions,permissionsFor,validateRoleChange,canAccess,accessLabel,normalizeEmail,isValidEmail,cairoDateKey,cairoToday,addDaysKey,applyCloudStock,carryOpening,applyCloudAttendance,createSaveQueue,createOutbox,dailyReport};
  if(typeof module!=='undefined')module.exports=api; g.BranchLogic=api;
 })(typeof window!=='undefined'?window:globalThis);
